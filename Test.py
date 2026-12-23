@@ -66,6 +66,9 @@ ACTION_MAP = {
     "boost": ["v_afterburner", "v_boost"],
     "mining": ["v_toggle_mining_mode"],
     "scan": ["v_toggle_scan_mode"],
+    "assign_weapons": ["v_engineering_assignment_weapons_increase"],
+    "assign_engines": ["v_engineering_assignment_engine_increase"],
+    "assign_shields": ["v_engineering_assignment_shields_increase"],
 }
 
 # Fallback keys if the XML cannot be read or an action is unbound.
@@ -91,6 +94,9 @@ FALLBACK_KEYS = {
     "boost": "LSHIFT",
     "mining": "M",
     "scan": "V",
+    "assign_weapons": "F5",
+    "assign_engines": "F6",
+    "assign_shields": "F7",
 }
 
 # Modifier key names that the Chroma grid can light up
@@ -115,6 +121,8 @@ def _base_key(binding: str) -> str | None:
     lower = key.lower()
     if lower in MODIFIER_KEYS:
         return MODIFIER_KEYS[lower]
+    if lower.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 12:
+        return key.upper()
     # Skip mouse buttons and other non-letter keys we do not light up
     if lower.startswith("mouse") or lower in ("mwheel_up", "mwheel_down"):
         return None
@@ -620,6 +628,42 @@ def _mode_active(mode: str | None, words: tuple[str, ...]) -> bool | None:
     return any(w in name for w in words)
 
 
+def extract_annunciator(frame, name: str) -> str | None:
+    """Return an annunciator enum short name (e.g. NOMINAL, MINOR_ON), or None."""
+    vehicle = getattr(frame, "vehicle", None)
+    if not _has_field(vehicle, "state"):
+        return None
+    state = vehicle.state
+    if not _has_field(state, "annunciators"):
+        return None
+    ann = state.annunciators
+    if not _has_field(ann, name):
+        return None
+    field = ann.DESCRIPTOR.fields_by_name[name]
+    raw = getattr(ann, name)
+    if field.enum_type is not None:
+        known = field.enum_type.values_by_number.get(raw)
+        return known.name if known else None
+    return str(raw) if raw else None
+
+
+def annunciator_colour(state_name: str | None) -> tuple[int, int, int]:
+    """Map an annunciator level to a key colour: OFF=red, MINOR=amber,
+    NOMINAL=green, anything higher=white, unknown=dim."""
+    if state_name is None:
+        return DIM
+    name = state_name.upper().replace("ANNUNCIATOR_STATE_", "")
+    if not name or name == "UNSPECIFIED":
+        return DIM
+    if name == "OFF":
+        return RED
+    if "MINOR" in name:
+        return AMBER
+    if "NOMINAL" in name:
+        return GREEN
+    return WHITE
+
+
 class KeyLights:
     """Draws the keys in a background thread. Errors never stop the telemetry."""
 
@@ -641,6 +685,9 @@ class KeyLights:
         self.boost = None
         self.mining = None
         self.scan = None
+        self.assign_weapons = None
+        self.assign_engines = None
+        self.assign_shields = None
         self._stop = threading.Event()
         try:
             self.keyboard = ChromaKeyboard()
@@ -662,7 +709,10 @@ class KeyLights:
              vtol: str | None = None,
              boost: float | None = None,
              mining: bool | None = None,
-             scan: bool | None = None) -> None:
+             scan: bool | None = None,
+             assign_weapons: str | None = None,
+             assign_engines: str | None = None,
+             assign_shields: str | None = None) -> None:
         self.states = dict(states)
         self.gear = gear
         self.coupled = coupled
@@ -679,6 +729,9 @@ class KeyLights:
         self.boost = boost
         self.mining = mining
         self.scan = scan
+        self.assign_weapons = assign_weapons
+        self.assign_engines = assign_engines
+        self.assign_shields = assign_shields
 
     def _run(self) -> None:
         sent = None
@@ -725,6 +778,10 @@ class KeyLights:
             # Mining/salvage/refuel mode (M) and scan mode (V): green = active, red = off
             colours[kb["mining"]] = {True: GREEN, False: RED, None: AMBER}[self.mining]
             colours[kb["scan"]] = {True: GREEN, False: RED, None: AMBER}[self.scan]
+            # Engineering power levels (F5/F6/F7) from the wpn/thr/shld annunciators
+            colours[kb["assign_weapons"]] = annunciator_colour(self.assign_weapons)
+            colours[kb["assign_engines"]] = annunciator_colour(self.assign_engines)
+            colours[kb["assign_shields"]] = annunciator_colour(self.assign_shields)
             background = DIM
             if self.low_vitals and not blink_on:
                 # flash: every key goes dark, then returns in its own colour
@@ -1149,6 +1206,9 @@ def main() -> None:
                             extract_boost_state(frame),
                             mining_active,
                             scan_active,
+                            extract_annunciator(frame, "wpn"),
+                            extract_annunciator(frame, "thr"),
+                            extract_annunciator(frame, "shld"),
                         )
                         ship_on = extract_ship_power(frame)
                         if ship_on != last_ship_on:
