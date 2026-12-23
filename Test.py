@@ -331,6 +331,22 @@ class ChromaKeyboard:
 VK_LEFT_ALT = 0xA4  # Windows key codes
 VK_RIGHT_ALT = 0xA5
 VK_F = 0x46
+VK_F5 = 0x74
+VK_F6 = 0x75
+VK_F7 = 0x76
+VK_F8 = 0x77
+
+# F5-F8 press telemetry logger: dumps power/allocation fields when these keys are pressed.
+# Disable with SC_DEBUG_FKEYS=0
+DEBUG_FKEYS = os.environ.get("SC_DEBUG_FKEYS", "1") == "1"
+FKEY_DEBUG = {
+    VK_F5: "F5 (weapons power)",
+    VK_F6: "F6 (engines power)",
+    VK_F7: "F7 (shields power)",
+    VK_F8: "F8 (assignment reset)",
+}
+POWER_DEBUG_KEYWORDS = ("power", "engineer", "assign", "alloc", "capacitor", "weight")
+_key_prev_state: dict[int, bool] = {}
 
 
 def key_is_held(code: int) -> bool:
@@ -338,6 +354,49 @@ def key_is_held(code: int) -> bool:
     if sys.platform != "win32":
         return False
     return bool(ctypes.windll.user32.GetAsyncKeyState(code) & 0x8000)
+
+
+def key_pressed(code: int) -> bool:
+    """True on the transition from key up to key down (rising edge)."""
+    if sys.platform != "win32":
+        return False
+    down = bool(ctypes.windll.user32.GetAsyncKeyState(code) & 0x8000)
+    prev = _key_prev_state.get(code, False)
+    _key_prev_state[code] = down
+    return down and not prev
+
+
+def flatten_dict(obj, prefix: str = "") -> dict:
+    """Flatten a nested dict into dot-path keys for debugging."""
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            key = f"{prefix}.{k}" if prefix else str(k)
+            out.update(flatten_dict(v, key))
+    elif isinstance(obj, list):
+        out[prefix] = json.dumps(obj)
+    else:
+        out[prefix] = obj
+    return out
+
+
+def log_fkey_frame(frame, pressed: list[int]) -> None:
+    """Dump power/allocation telemetry fields when F5-F8 is pressed."""
+    names = ", ".join(FKEY_DEBUG[vk] for vk in pressed)
+    frame_dict = MessageToDict(frame, preserving_proto_field_name=True)
+    flat = flatten_dict(frame_dict)
+    seq = frame_dict.get("header", {}).get("sequence", "?")
+    matches = {
+        k: v for k, v in flat.items()
+        if any(kw in k.lower() for kw in POWER_DEBUG_KEYWORDS)
+    }
+    print(f"\n--- F-key telemetry [{names}] seq {seq} ---")
+    if matches:
+        for k, v in sorted(matches.items()):
+            print(f"  {k} = {v}")
+    else:
+        print("  no power/allocation fields matched; full frame:")
+        print(f"  {json.dumps(frame_dict)}")
 
 
 def _find_mode_field(msg, path: str, words: tuple[str, ...]):
@@ -1071,6 +1130,10 @@ def main() -> None:
 
                     for frame in stream_fn(request, metadata=metadata):
                         frame_count += 1
+                        if DEBUG_FKEYS:
+                            pressed = [vk for vk in FKEY_DEBUG if key_pressed(vk)]
+                            if pressed:
+                                log_fkey_frame(frame, pressed)
                         powered, source = extract_power_state(frame)
                         subsystems = extract_subsystem_states(frame)
                         gear, gear_info = extract_gear_state(frame)
