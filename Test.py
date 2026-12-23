@@ -783,18 +783,21 @@ def lock_colour(state_name: str | None) -> tuple[int, int, int]:
     return DIM
 
 
-def quantum_colour(state_name: str | None) -> tuple[int, int, int]:
-    """QUANTUM_TRAVEL_STATE: idle=dim, spooling=amber, engaged/active=green."""
+def quantum_style(state_name: str | None) -> tuple[tuple[int, int, int], bool]:
+    """QUANTUM_TRAVEL_STATE -> (colour, blinking): idle=blue steady,
+    spooling=blue blinking, engaged/active=green steady, unknown=dim."""
     if state_name is None:
-        return DIM
+        return DIM, False
     name = state_name.upper().replace("QUANTUM_TRAVEL_STATE_", "")
-    if not name or name == "UNSPECIFIED" or name == "IDLE":
-        return DIM
+    if not name or name == "UNSPECIFIED":
+        return DIM, False
+    if name == "IDLE":
+        return BLUE, False
     if "SPOOL" in name or "CHARGE" in name:
-        return AMBER
+        return BLUE, True
     if "ENGAGE" in name or "ACTIVE" in name or "TRAVEL" in name:
-        return GREEN
-    return DIM
+        return GREEN, False
+    return DIM, False
 
 
 class KeyLights:
@@ -931,7 +934,8 @@ class KeyLights:
                 colours[key] = lock_colour(self.extra.get("doors_locked"))
             key = kb.get("quantum")
             if key:
-                colours[key] = quantum_colour(self.extra.get("quantum_state"))
+                colour, blinking = quantum_style(self.extra.get("quantum_state"))
+                colours[key] = colour if blink_on or not blinking else OFF
             background = DIM
             if self.low_vitals and not blink_on:
                 # flash: every key goes dark, then returns in its own colour
