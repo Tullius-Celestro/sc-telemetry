@@ -69,7 +69,8 @@ ACTION_MAP = {
     "assign_weapons": ["v_engineering_assignment_weapons_increase"],
     "assign_engines": ["v_engineering_assignment_engine_increase"],
     "assign_shields": ["v_engineering_assignment_shields_increase"],
-    # Optional concepts: lit only when the user binds a key in their profile.
+    # Optional concepts: lit only when the user binds a key in their profile
+    # (quantum has a fallback of B, see FALLBACK_KEYS).
     "ifcs_esp": ["v_ifcs_toggle_esp"],
     "ifcs_gsafe": ["v_ifcs_toggle_gforce_safety"],
     "ifcs_stability": ["v_ifcs_stability_toggle"],
@@ -93,8 +94,8 @@ OPTIONAL_BOOL_CONCEPTS = (
     "ifcs_speed_limiter",
 )
 
-# All concepts without fallback keys (booleans plus doors and quantum).
-OPTIONAL_CONCEPTS = OPTIONAL_BOOL_CONCEPTS + ("doors", "door_locks", "quantum")
+# All concepts without fallback keys (booleans plus doors).
+OPTIONAL_CONCEPTS = OPTIONAL_BOOL_CONCEPTS + ("doors", "door_locks")
 
 # Fallback keys if the XML cannot be read or an action is unbound.
 FALLBACK_KEYS = {
@@ -122,6 +123,9 @@ FALLBACK_KEYS = {
     "assign_weapons": "F5",
     "assign_engines": "F6",
     "assign_shields": "F7",
+    # Quantum drive defaults to B (shared with master mode) when the
+    # profile binds it to a mouse button or leaves it unbound.
+    "quantum": "B",
 }
 
 # Modifier key names that the Chroma grid can light up
