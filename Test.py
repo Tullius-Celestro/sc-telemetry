@@ -381,22 +381,15 @@ def flatten_dict(obj, prefix: str = "") -> dict:
 
 
 def log_fkey_frame(frame, pressed: list[int]) -> None:
-    """Dump power/allocation telemetry fields when F5-F8 is pressed."""
+    """Dump the full telemetry frame when F5-F8 is pressed, marking power fields with *."""
     names = ", ".join(FKEY_DEBUG[vk] for vk in pressed)
     frame_dict = MessageToDict(frame, preserving_proto_field_name=True)
     flat = flatten_dict(frame_dict)
     seq = frame_dict.get("header", {}).get("sequence", "?")
-    matches = {
-        k: v for k, v in flat.items()
-        if any(kw in k.lower() for kw in POWER_DEBUG_KEYWORDS)
-    }
-    print(f"\n--- F-key telemetry [{names}] seq {seq} ---")
-    if matches:
-        for k, v in sorted(matches.items()):
-            print(f"  {k} = {v}")
-    else:
-        print("  no power/allocation fields matched; full frame:")
-        print(f"  {json.dumps(frame_dict)}")
+    print(f"\n--- F-key telemetry [{names}] seq {seq} ({len(flat)} fields) ---")
+    for k, v in sorted(flat.items()):
+        marker = "*" if any(kw in k.lower() for kw in POWER_DEBUG_KEYWORDS) else " "
+        print(f" {marker} {k} = {v}")
 
 
 def _find_mode_field(msg, path: str, words: tuple[str, ...]):
