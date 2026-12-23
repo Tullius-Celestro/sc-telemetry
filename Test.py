@@ -14,6 +14,12 @@ import requests
 from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.json_format import MessageToDict
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+except ImportError:
+    pass  # python-dotenv not installed; rely on environment variables only
+
 
 BASE_DIR = Path(__file__).resolve().parent
 GEN_DIR = BASE_DIR / "generated"

@@ -34,26 +34,26 @@ In Star Citizen: **Options > Comms** — copy the telemetry passphrase.
 ### 3. Install dependencies
 
 ```bash
-pip install grpcio requests protobuf
+pip install grpcio requests protobuf python-dotenv
 ```
 
-### 4. Generate telemetry stubs
+### 4. Set your passphrase
+
+Create a `.env` file in the project folder (same directory as `Test.py`):
+
+```
+SC_TELEMETRY_PASSPHRASE=your-passphrase-here
+```
+
+The `.env` file is gitignored, so your passphrase stays private. Alternatively, set the `SC_TELEMETRY_PASSPHRASE` environment variable directly — the script works either way, and also works without `python-dotenv` installed if you use environment variables only.
+
+### 5. Generate telemetry stubs
 
 The script needs gRPC stubs from the Star Citizen telemetry API. Place them in `generated/sc/game/telemetry/v1/`.
 
-### 5. Run
+### 6. Run
 
 ```bash
-# Set the passphrase as an environment variable
-# Windows PowerShell:
-$env:SC_TELEMETRY_PASSPHRASE = "your-passphrase-here"
-
-# Windows CMD:
-set SC_TELEMETRY_PASSPHRASE=your-passphrase-here
-
-# Linux/macOS:
-export SC_TELEMETRY_PASSPHRASE="your-passphrase-here"
-
 python Test.py
 ```
 
