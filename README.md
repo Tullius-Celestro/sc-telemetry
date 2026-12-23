@@ -1,6 +1,6 @@
 # SC Telemetry
 
-Star Citizen telemetry dashboard with Razer Chroma keyboard lighting and keybind profile management.
+Star Citizen telemetry dashboard with Razer Huntsman Chroma keyboard lighting and keybind profile management.
 
 ## Features
 
@@ -11,9 +11,9 @@ Star Citizen telemetry dashboard with Razer Chroma keyboard lighting and keybind
 
 ## Requirements
 
-- Windows 10 or later (for Razer Chroma keyboard lighting)
+- Windows 10 or later
 - Python 3.10+
-- Razer Synapse with Chroma SDK installed (for keyboard lighting)
+- Razer Huntsman (or any Chroma-supported keyboard) with Razer Synapse installed
 - Star Citizen with the telemetry service enabled
 
 ## Setup
@@ -92,18 +92,11 @@ Keys light up with these colours:
 | White | Movement keys (WASD, QE) |
 | Blinking | In transition (gear deploying/retracting) |
 
-## Alternative: StarDeck Stream Deck Plugin
-
-If you have an Elgato Stream Deck, the [StarDeck plugin](https://github.com/cig-oss/sc-stardeck-plugin) by Cloud Imperium Games provides a native Stream Deck integration with the same telemetry data.
-
-### StarDeck installation
-
-1. Download from the [Elgato Marketplace](https://www.elgato.com/marketplace) or build from source
-2. Install the Stream Deck app (7.1 or later)
-3. Enable telemetry in Star Citizen (same `user.cfg` lines above)
-4. Enter the telemetry passphrase in **Global Plugin Settings** on any StarDeck key
-
-StarDeck keys show live values (speed, altitude, fuel, shields) and can send actions back to the game. It runs as a native Rust application with no server or account required.
+Special keys:
+- **Hold Left Alt** — the coupled key shows cruise state instead
+- **Hold Right Alt** — the lights key shows light amplification state instead
+- **Hold F** — only the F key stays lit (dashboard focus mode)
+- **Low hydration/hunger** — all keys flash to grab your attention
 
 ## Project structure
 
