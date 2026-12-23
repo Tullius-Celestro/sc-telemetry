@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Star Citizen Telemetry — Live Latest View</title>
+  <style>
+    :root {
+      --bg: #080c12;
+      --panel: #0e1520;
+      --panel-2: #131c2b;
+      --border: #203047;
+      --text: #dce8f5;
+      --muted: #7f95b0;
+      --cyan: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.35;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+      background: rgba(10, 16, 26, 0.94);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      background: var(--amber);
+      box-shadow: 0 0 10px var(--amber);
+    }
+    .dot.live { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .dot.stale { background: var(--red); box-shadow: 0 0 10px var(--red); }
+
+    h1 {
+      margin: 0;
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .meta {
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    button, select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.active {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+
+    main {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 14px 16px 32px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      min-width: 0;
+    }
+
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .card h2 span {
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    .kv {
+      display: grid;
+      grid-template-columns: minmax(120px, 42%) minmax(0, 1fr);
+      gap: 5px 10px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      align-items: baseline;
+    }
+
+    .kv .k {
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .kv .v {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      text-align: right;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .unmapped-kv {
+      grid-template-columns: minmax(220px, 58%) minmax(0, 1fr);
+    }
+    .unmapped-kv .k {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+    }
+
+    .changed {
+      color: var(--amber) !important;
+      font-weight: 600;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .pill.on { color: var(--green); border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.1); }
+    .pill.off { color: var(--red); border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.1); }
+
+    .sub-list {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .sub-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+    }
+    .sub-item span:first-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sub-item span:last-child {
+      flex: 0 0 auto;
+      color: var(--text);
+    }
+
+    .hidden-row { display: none; }
+
+    .changes-log, .unmapped-card { grid-column: 1 / -1; }
+
+    .log-list {
+      max-height: 150px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log-entry { color: var(--muted); overflow-wrap: anywhere; }
+    .log-entry strong { color: var(--amber); font-weight: 600; }
+    #shipNotice {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 20;
+      padding: 12px 24px; border-radius: 8px; font-weight: 700; color: #fff;
+      background: var(--green); display: none;
+    }
+    #shipNotice.off { background: var(--red); }
+    #shipNotice.show { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-group">
+      <span id="statusDot" class="dot"></span>
+      <div style="min-width:0;">
+        <h1 id="shipTitle">Telemetry — Latest Frame</h1>
+        <span id="shipPower" class="pill">SHIP ?</span>
+        <div id="shipNotice" role="status"></div>
+        <div id="statusText" class="meta">Waiting for latest_frame.json...</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="meta">
+        Poll:
+        <select id="pollInterval">
+          <option value="250">250ms</option>
+          <option value="500" selected>500ms</option>
+          <option value="1000">1s</option>
+          <option value="2000">2s</option>
+        </select>
+      </label>
+      <button id="toggleAutoBtn" class="active" type="button">Auto-Update: ON</button>
+      <button id="changesOnlyBtn" type="button">Changes Only: OFF</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card changes-log">
+      <h2>Recent Changes <span id="changeCount">0</span></h2>
+      <div id="changesLog" class="log-list">
+        <div class="log-entry">No frame diffs recorded yet.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Vehicle &amp; Fuel</h2>
+      <div id="secVehicle" class="kv"></div>
+    </section>
+
+    <section class="card">
+      <h2>Power &amp; Subsystems</h2>
+      <div id="secPower" class="kv"></div>
+    </section>
+
+    <section class="card">
+      <h2>Annunciators</h2>
+      <div id="secAnn" class="kv"></div>
+    </section>
+
+    <section class="card">
+      <h2>Flight &amp; Instruments</h2>
+      <div id="secFlight" class="kv"></div>
+    </section>
+
+    <section class="card">
+      <h2>IFCS &amp; Doors</h2>
+      <div id="secIfcs" class="kv"></div>
+    </section>
+
+    <section class="card">
+      <h2>Weapons &amp; Countermeasures</h2>
+      <div id="secWeapons" class="kv"></div>
+      <div id="weaponList" class="sub-list"></div>
+    </section>
+
+    <section class="card">
+      <h2>Actor &amp; Location</h2>
+      <div id="secActor" class="kv"></div>
+    </section>
+
+    <section class="card">
+      <h2>Client &amp; Server</h2>
+      <div id="secGame" class="kv"></div>
+    </section>
+
+    <section class="card unmapped-card">
+      <h2>Unmapped Stream Keys <span id="unmappedCount">0</span></h2>
+      <div id="secUnmapped" class="kv unmapped-kv"></div>
+    </section>
+  </main>
+
+  <script>
+    const JSON_URL = "./latest_frame.json";
+    let autoUpdate = true;
+    let changesOnly = false;
+    let pollTimer = null;
+    let lastEnvelopeKey = null;
+    let prevFlat = null;
+    let lastFrameObj = null;
+    const changeHistory = [];
+    let lastShipOn = null;
+    let noticeTimer = null;
+
+    // Badge shows the current state; a notice pops up when the ship is switched on or off
+    function showShipPower(on) {
+      const badge = document.getElementById("shipPower");
+      badge.textContent = on === null ? "SHIP ?" : on ? "SHIP ON" : "SHIP OFF";
+      badge.className = on === null ? "pill" : `pill ${on ? "on" : "off"}`;
+      if (on !== null && lastShipOn !== null && on !== lastShipOn) {
+        const notice = document.getElementById("shipNotice");
+        notice.textContent = on ? "Ship powered ON" : "Ship powered OFF";
+        notice.className = `show ${on ? "on" : "off"}`;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => { notice.className = ""; }, 4000);
+      }
+      if (on !== null) lastShipOn = on;
+    }
+    let lightsPath = "vehicle.state.lights_enabled";
+
+    const SUBSYSTEMS = [
+      "powerplants", "engines", "weapons", "coolers", "life_support",
+      "gravity_generators", "sensors", "shield_generators", "shield_emitters"
+    ];
+
+    const ANNUNCIATORS = ["pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl"];
+
+    const KNOWN_PREFIXES = [
+      "header.",
+      "vehicle.state.name",
+      "vehicle.state.class_name",
+      "vehicle.state.manufacturer",
+      "vehicle.state.health",
+      "vehicle.state.master_mode.",
+      "vehicle.state.quantum_travel.",
+      "vehicle.state.shields.",
+      "vehicle.state.power.",
+      "vehicle.state.annunciators.",
+      "vehicle.state.flight.",
+      "vehicle.state.doors.",
+      "vehicle.state.fuel.",
+      "vehicle.fuel.",
+      "fuel.",
+      "weapons.settings.gimbals_locked",
+      "weapons.countermeasures",
+      "weapons.weapons",
+      "actor.state.player_name",
+      "actor.state.crew_role",
+      "actor.state.operator_mode",
+      "actor.state.uec_balance",
+      "actor.state.location.",
+      "actor.vitals.",
+      "actor.environment.",
+      "game.state",
+      "game.game_mode",
+      "game.debug.fps",
+      "game.debug.frame_time_ms",
+      "game.debug.main_thread_ms",
+      "game.debug.render_thread_ms",
+      "game.debug.gpu_ms",
+      "game.debug.vram.",
+      "game.debug.network.",
+      "game.debug.server.",
+      "game.debug.universe_time_unix_ms",
+      "game.debug.shard_id",
+    ];
+
+    function isPathMapped(path) {
+      return KNOWN_PREFIXES.some((p) =>
+        p.endsWith(".")
+          ? path.startsWith(p)
+          : path === p || path.startsWith(p + ".") || path.startsWith(p + "[")
+      );
+    }
+
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const shipTitle = document.getElementById("shipTitle");
+    const pollSelect = document.getElementById("pollInterval");
+    const toggleAutoBtn = document.getElementById("toggleAutoBtn");
+    const changesOnlyBtn = document.getElementById("changesOnlyBtn");
+    const changesLog = document.getElementById("changesLog");
+    const changeCountEl = document.getElementById("changeCount");
+    const unmappedCountEl = document.getElementById("unmappedCount");
+
+    function flattenObj(obj, prefix = "", out = {}) {
+      if (obj === null || obj === undefined || typeof obj !== "object") {
+        out[prefix] = obj;
+        return out;
+      }
+      if (Array.isArray(obj)) {
+        out[prefix] = obj.length ? obj.map((x) => (typeof x === "object" ? JSON.stringify(x) : x)).join(", ") : "[]";
+        return out;
+      }
+      const keys = Object.keys(obj);
+      if (!keys.length) {
+        out[prefix] = "{}";
+        return out;
+      }
+      for (const k of keys) {
+        flattenObj(obj[k], prefix ? `${prefix}.${k}` : k, out);
+      }
+      return out;
+    }
+
+    function shortEnum(v) {
+      if (typeof v !== "string") return v;
+      return v
+        .replace(/^ANNUNCIATOR_STATE_/, "")
+        .replace(/^VEHICLE_MASTER_MODE_/, "")
+        .replace(/^QUANTUM_TRAVEL_STATE_/, "")
+        .replace(/^VEHICLE_COMPONENT_DEPLOYMENT_STATE_/, "")
+        .replace(/^DOOR_(OPEN|LOCK)_STATE_/, "")
+        .replace(/^ACTOR_LOCOMOTION_STATE_/, "")
+        .replace(/^ACTOR_CREW_ROLE_/, "")
+        .replace(/^ACTOR_OPERATOR_MODE_/, "")
+        .replace(/^COUNTERMEASURE_TYPE_/, "")
+        .replace(/^GAME_STATE_/, "");
+    }
+
+    function fmt(v) {
+      if (v === undefined || v === null || v === "") return "—";
+      if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(2);
+      if (typeof v === "boolean") return v ? "ON" : "OFF";
+      return shortEnum(String(v));
+    }
+
+    function formatFuelStream(tank) {
+      if (tank === undefined || tank === null) return "Not in stream";
+      if (typeof tank === "number" && Number.isFinite(tank)) {
+        return tank <= 1 ? `${(tank * 100).toFixed(1)}%` : tank.toFixed(2);
+      }
+      if (typeof tank === "object") {
+        const cur = tank.current ?? tank.level ?? tank.remaining ?? tank.value;
+        const max = tank.max ?? tank.capacity;
+        if (cur !== undefined && max !== undefined && Number(max) > 0) {
+          const pct = (Number(cur) / Number(max)) * 100;
+          return `${Number(cur).toLocaleString(undefined, { maximumFractionDigits: 1 })} / ${Number(max).toLocaleString(undefined, { maximumFractionDigits: 1 })} (${pct.toFixed(1)}%)`;
+        }
+        if (cur !== undefined) return formatFuelStream(cur);
+      }
+      return String(tank);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderRows(containerId, rows, changedKeys) {
+      const el = document.getElementById(containerId);
+      const html = rows.map(([label, path, rawVal]) => {
+        const changed = path && changedKeys.has(path);
+        const hidden = changesOnly && !changed ? "hidden-row" : "";
+        let valCell;
+        if (typeof rawVal === "boolean") {
+          const cls = rawVal ? "on" : "off";
+          valCell = `<span class="v ${changed ? "changed" : ""}"><span class="pill ${cls}">${rawVal ? "ON" : "OFF"}</span></span>`;
+        } else {
+          valCell = `<span class="v ${changed ? "changed" : ""}">${escapeHtml(fmt(rawVal))}</span>`;
+        }
+        return `<div class="k ${hidden}" title="${escapeHtml(path || label)}">${escapeHtml(label)}</div>${valCell.replace('class="v', `class="${hidden} v`)}`;
+      }).join("");
+      el.innerHTML = html || `<div class="k">No data</div><div class="v">—</div>`;
+    }
+
+    function renderFrame(envelope) {
+      const frame = envelope.frame || envelope;
+      lastFrameObj = frame;
+
+      const flat = flattenObj(frame);
+      const changedKeys = new Set();
+
+      if (prevFlat) {
+        const keys = new Set([...Object.keys(prevFlat), ...Object.keys(flat)]);
+        const diffs = [];
+        for (const k of keys) {
+          if (
+            k.startsWith("header.") ||
+            k.endsWith(".speed") ||
+            k.endsWith(".heading") ||
+            k.endsWith(".fps") ||
+            k.endsWith(".frame_time_ms") ||
+            k.endsWith(".main_thread_ms") ||
+            k.endsWith(".render_thread_ms") ||
+            k.endsWith(".gpu_ms") ||
+            k.endsWith(".ping_ms") ||
+            k.endsWith(".bits_per_second_in") ||
+            k.endsWith(".bits_per_second_out") ||
+            k.endsWith(".current") ||
+            k.endsWith(".radar_altitude") ||
+            k.endsWith(".vertical_speed_indicator") ||
+            k.endsWith(".eta_seconds") ||
+            k.endsWith(".remaining_distance_m")
+          ) {
+            if (prevFlat[k] !== flat[k]) changedKeys.add(k);
+            continue;
+          }
+          if (prevFlat[k] !== flat[k]) {
+            changedKeys.add(k);
+            diffs.push(`${k.split(".").slice(-2).join(".")}: ${fmt(prevFlat[k])} → ${fmt(flat[k])}`);
+          }
+        }
+        if (diffs.length) {
+          const seq = frame?.header?.sequence ?? "?";
+          changeHistory.unshift({ seq, text: diffs.slice(0, 6).join(" • ") });
+          changeHistory.splice(30);
+        }
+      }
+      prevFlat = flat;
+
+      const vs = frame?.vehicle?.state || {};
+      const fl = vs.flight || {};
+      const inst = fl.instruments || {};
+      const fstate = fl.state || {};
+      const ifcs = fl.settings || {};
+      const power = vs.power || {};
+      const ann = vs.annunciators || {};
+      const shields = vs.shields || {};
+      const qt = vs.quantum_travel || {};
+      const fuel = vs.fuel || frame?.vehicle?.fuel || frame?.fuel || {};
+      const wep = frame?.weapons || {};
+      const actor = frame?.actor || {};
+      const av = actor.vitals || {};
+      const as = actor.state || {};
+      const loc = as.location || {};
+      const game = frame?.game || {};
+      const dbg = game.debug || {};
+
+      const h2Raw = fuel.hydrogen ?? fuel.hydrogen_fuel ?? inst.hydrogen_fuel ?? inst.fuel?.hydrogen;
+      const qtRaw = inst.quantum_fuel ?? fuel.quantum ?? fuel.quantum_fuel ?? qt.fuel;
+
+      shipTitle.textContent = `${vs.name || "Vehicle"} — Latest Telemetry`;
+      const updated = envelope.updated_at_unix_ms ? new Date(envelope.updated_at_unix_ms).toLocaleTimeString() : "now";
+      statusText.textContent = `Seq ${frame?.header?.sequence ?? "—"} • Frame #${envelope.frame_count ?? "—"} • ${updated}`;
+      statusDot.className = "dot live";
+
+      // Ship power: powerplants is left out of the stream when the ship is off
+      showShipPower(frame?.vehicle?.state ? Boolean(power.powerplants) : null);
+
+      // Vehicle & Fuel (stream-only fields)
+      const vehicleRows = [
+        ["Ship Name", "vehicle.state.name", vs.name],
+        ["Class", "vehicle.state.class_name", vs.class_name],
+        ["Manufacturer", "vehicle.state.manufacturer", vs.manufacturer],
+        ["Hull Health", "vehicle.state.health", vs.health !== undefined ? `${Math.round(vs.health * 100)}%` : undefined],
+        ["Master Mode", "vehicle.state.master_mode.mode", vs.master_mode?.mode],
+        ["Quantum Drive", "vehicle.state.quantum_travel.state", qt.state],
+        ["Shield Faces", "vehicle.state.shields.faces", Array.isArray(shields.faces) ? shields.faces.map((n) => Math.round(n * 100) + "%").join(" / ") : undefined],
+        ["Hydrogen Fuel", "vehicle.state.flight.instruments.hydrogen_fuel", formatFuelStream(h2Raw)],
+        ["Quantum Fuel", "vehicle.state.flight.instruments.quantum_fuel", formatFuelStream(qtRaw)],
+      ];
+      if (qt.eta_seconds !== undefined) {
+        vehicleRows.push(["QT ETA", "vehicle.state.quantum_travel.eta_seconds", `${Number(qt.eta_seconds).toFixed(1)} s`]);
+      }
+      if (qt.remaining_distance_m !== undefined) {
+        vehicleRows.push(["QT Remaining", "vehicle.state.quantum_travel.remaining_distance_m", `${(Number(qt.remaining_distance_m) / 1000).toLocaleString(undefined, { maximumFractionDigits: 0 })} km`]);
+      }
+      renderRows("secVehicle", vehicleRows, changedKeys);
+
+      // Power & Subsystems
+      renderRows(
+        "secPower",
+        SUBSYSTEMS.map((s) => [s.replace(/_/g, " "), `vehicle.state.power.${s}`, power[s]]),
+        changedKeys
+      );
+
+      // Annunciators
+      renderRows("secAnn", ANNUNCIATORS.map((a) => [a.toUpperCase(), `vehicle.state.annunciators.${a}`, ann[a]]), changedKeys);
+
+      // Flight & Instruments
+      renderRows("secFlight", [
+        ["Speed", "vehicle.state.flight.instruments.speed", inst.speed !== undefined ? `${inst.speed.toFixed(2)} m/s` : undefined],
+        ["Heading", "vehicle.state.flight.instruments.heading", inst.heading !== undefined ? `${inst.heading.toFixed(1)}°` : undefined],
+        ["Altitude (AGL)", "vehicle.state.flight.instruments.radar_altitude", inst.radar_altitude !== undefined ? `${inst.radar_altitude.toFixed(1)} m` : undefined],
+        ["Vertical Speed", "vehicle.state.flight.instruments.vertical_speed_indicator", inst.vertical_speed_indicator !== undefined ? `${inst.vertical_speed_indicator.toFixed(2)} m/s` : undefined],
+        ["G-Force", "vehicle.state.flight.instruments.g_meter.current", inst.g_meter?.current !== undefined ? `${inst.g_meter.current.toFixed(2)} G` : undefined],
+        ["Boost", "vehicle.state.flight.instruments.boost.reserves", inst.boost?.reserves !== undefined ? `${Math.round(inst.boost.reserves * 100)}%` : undefined],
+        ["Atmo Density", "vehicle.state.flight.instruments.atmospheric_density", inst.atmospheric_density],
+        ["Landed", "vehicle.state.flight.state.is_landed", fstate.is_landed],
+        ["Gear", "vehicle.state.flight.state.gear", fstate.gear],
+        ["VTOL", "vehicle.state.flight.state.vtol", fstate.vtol],
+      ], changedKeys);
+
+      // IFCS & Doors
+      // Left out of the stream when off, so show OFF as long as flight data is present
+      const lightAmp = vs.flight ? Boolean(ifcs.flight_light_amplification) : undefined;
+      // Ship lights: also left out of the stream when off
+      const lightsKeys = Object.keys(flat).filter((k) => k.endsWith(".lights_enabled"));
+      const lightsKey = lightsKeys.find((k) => k.startsWith("vehicle.")) || lightsKeys[0];
+      if (lightsKey) lightsPath = lightsKey;
+      const shipLights = lightsKey ? Boolean(flat[lightsKey]) : (frame?.vehicle?.state ? false : undefined);
+      const ifcsEntries = Object.entries(ifcs).filter(([k]) => k !== "flight_light_amplification").map(([k, v]) => {
+        const label = k.replace(/^ifcs_/, "").replace(/_/g, " ");
+        const val = typeof v === "object" && v !== null ? (v.active ?? v.enabled) : v;
+        return [label, `vehicle.state.flight.settings.${k}`, val];
+      });
+      renderRows("secIfcs", [
+        ["Doors", "vehicle.state.doors.open_state", vs.doors?.open_state],
+        ["Door Lock", "vehicle.state.doors.lock_state", vs.doors?.lock_state],
+        ["Ship Lights", lightsPath, shipLights],
+        ["Light Amplification", "vehicle.state.flight.settings.flight_light_amplification", lightAmp],
+        ...ifcsEntries
+      ], changedKeys);
+
+      // Weapons & Countermeasures
+      const cms = wep.countermeasures || [];
+      const decoy = cms.find((c) => String(c.type).includes("DECOY"))?.amount;
+      const noise = cms.find((c) => String(c.type).includes("NOISE"))?.amount;
+      renderRows("secWeapons", [
+        ["Gimbals Locked", "weapons.settings.gimbals_locked", frame?.weapons ? Boolean(wep.settings?.gimbals_locked) : undefined],
+        ["Decoys", "weapons.countermeasures", decoy],
+        ["Noise", "weapons.countermeasures", noise],
+      ], changedKeys);
+
+      const wList = wep.weapons || [];
+      document.getElementById("weaponList").innerHTML = wList.length
+        ? wList.map((w) => {
+            const shortName = String(w.name || "Hardpoint").split("_").slice(0, 3).join(" ");
+            const status = w.ready_to_fire ? "READY" : (w.is_powered ? "PWR" : "PRESET");
+            return `<div class="sub-item"><span title="${escapeHtml(w.name || "")}">${escapeHtml(shortName)}</span><span>${status}</span></div>`;
+          }).join("")
+        : "";
+
+      // Actor & Location
+      const hierarchy = (loc.hierarchy || []).map((h) => h.display_name || h.id).filter(Boolean).join(" › ");
+      renderRows("secActor", [
+        ["Pilot", "actor.state.player_name", as.player_name],
+        ["Role", "actor.state.crew_role", as.crew_role],
+        ["Mode", "actor.state.operator_mode", as.operator_mode],
+        ["Balance", "actor.state.uec_balance", as.uec_balance ? `${Number(as.uec_balance).toLocaleString()} aUEC` : undefined],
+        ["Health", "actor.vitals.health.current", av.health?.current],
+        ["Hydration", "actor.vitals.thirst.current", av.thirst?.current !== undefined ? `${Math.round(av.thirst.current)}%` : undefined],
+        ["Hunger", "actor.vitals.hunger.current", av.hunger?.current !== undefined ? `${Math.round(av.hunger.current)}%` : undefined],
+        ["Oxygen", "actor.vitals.oxygen.current", av.oxygen?.current !== undefined ? `${Math.round(av.oxygen.current * 100)}%` : undefined],
+        ["Body Temp", "actor.vitals.body_temperature.current", av.body_temperature?.current !== undefined ? `${av.body_temperature.current.toFixed(1)} °C` : undefined],
+        ["Heart Rate", "actor.vitals.heart_rate", av.heart_rate !== undefined ? `${Math.round(av.heart_rate)} bpm` : undefined],
+        ["Location", "actor.state.location.hierarchy", hierarchy || undefined],
+        ["Jurisdiction", "actor.state.location.jurisdiction.display_name", loc.jurisdiction?.display_name],
+      ], changedKeys);
+
+      // Client & Server
+      renderRows("secGame", [
+        ["State", "game.state", game.state],
+        ["FPS", "game.debug.fps", dbg.fps !== undefined ? dbg.fps.toFixed(1) : undefined],
+        ["Frame / GPU", "game.debug.frame_time_ms", dbg.frame_time_ms !== undefined ? `${dbg.frame_time_ms.toFixed(1)} / ${(dbg.gpu_ms ?? 0).toFixed(1)} ms` : undefined],
+        ["VRAM", "game.debug.vram.used_mb", dbg.vram ? `${dbg.vram.used_mb} / ${dbg.vram.budget_mb} MB` : undefined],
+        ["Ping", "game.debug.network.ping_ms", dbg.network?.ping_ms !== undefined ? `${dbg.network.ping_ms.toFixed(0)} ms` : undefined],
+        ["Server FPS", "game.debug.server.fps", dbg.server?.fps !== undefined ? dbg.server.fps.toFixed(1) : undefined],
+        ["Shard", "game.debug.shard_id", dbg.shard_id],
+      ], changedKeys);
+
+      // Unmapped Stream Keys
+      const unmapped = Object.entries(flat)
+        .filter(([k]) => k && !isPathMapped(k))
+        .sort((a, b) => a[0].localeCompare(b[0]));
+      unmappedCountEl.textContent = String(unmapped.length);
+      renderRows(
+        "secUnmapped",
+        unmapped.map(([k, v]) => [k, k, v]),
+        changedKeys
+      );
+
+      changeCountEl.textContent = String(changeHistory.length);
+      changesLog.innerHTML = changeHistory.length
+        ? changeHistory.map((item) => `<div class="log-entry"><strong>[seq ${escapeHtml(item.seq)}]</strong> ${escapeHtml(item.text)}</div>`).join("")
+        : `<div class="log-entry">No state changes since initial frame.</div>`;
+    }
+
+    async function pollOnce() {
+      try {
+        const res = await fetch(`${JSON_URL}?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const envelope = await res.json();
+        const frame = envelope.frame || envelope;
+        const key = `${envelope.frame_count ?? ""}:${frame?.header?.sequence ?? ""}:${envelope.updated_at_unix_ms ?? ""}`;
+        if (key !== lastEnvelopeKey) {
+          lastEnvelopeKey = key;
+          renderFrame(envelope);
+        }
+      } catch (err) {
+        statusDot.className = "dot stale";
+        statusText.textContent = `Waiting for latest_frame.json (${err.message})`;
+      }
+    }
+
+    function restartTimer() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (autoUpdate) {
+        pollOnce();
+        pollTimer = setInterval(pollOnce, Number(pollSelect.value));
+      }
+    }
+
+    toggleAutoBtn.addEventListener("click", () => {
+      autoUpdate = !autoUpdate;
+      toggleAutoBtn.textContent = `Auto-Update: ${autoUpdate ? "ON" : "OFF"}`;
+      toggleAutoBtn.classList.toggle("active", autoUpdate);
+      restartTimer();
+    });
+
+    changesOnlyBtn.addEventListener("click", () => {
+      changesOnly = !changesOnly;
+      changesOnlyBtn.textContent = `Changes Only: ${changesOnly ? "ON" : "OFF"}`;
+      changesOnlyBtn.classList.toggle("active", changesOnly);
+      if (lastFrameObj) renderFrame({ frame: lastFrameObj, frame_count: lastEnvelopeKey?.split(":")[0] });
+    });
+
+    pollSelect.addEventListener("change", restartTimer);
+    restartTimer();
+  </script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import ctypes
 import json
+import os
 import sys
 import threading
 import time
@@ -19,7 +20,7 @@ if str(GEN_DIR) not in sys.path:
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 
 SC_TELEMETRY_ADDR = "127.0.0.1:2942"
-PASSPHRASE = "gamma-sloop-scarab"
+PASSPHRASE = os.environ.get("SC_TELEMETRY_PASSPHRASE", "")
 DEBUG_STREAM = False
 
 LATEST_JSON_PATH = BASE_DIR / "latest_frame.json"
@@ -820,7 +821,7 @@ def write_latest_frame_json(frame_dict: dict, frame_count: int) -> None:
 def main() -> None:
     stub_cls = find_service_stub(api_pb2_grpc)
     request = build_stream_request()
-    metadata = [("authorization", f"Bearer {PASSPHRASE}")]
+    metadata = [("authorization", f"Bearer {PASSPHRASE}")] if PASSPHRASE else []
 
     last_state: bool | None = None
     last_source = ""
