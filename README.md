@@ -39,7 +39,7 @@ pip install grpcio requests protobuf python-dotenv
 
 ### 4. Set your passphrase
 
-Create a `.env` file in the project folder (same directory as `Test.py`):
+Create a `.env` file in the project folder (same directory as `telemetry.py`):
 
 ```
 SC_TELEMETRY_PASSPHRASE=your-passphrase-here
@@ -54,7 +54,7 @@ The script needs gRPC stubs from the Star Citizen telemetry API. Place them in `
 ### 6. Run
 
 ```bash
-python Test.py
+python telemetry.py
 ```
 
 Then open **http://127.0.0.1:8080/** in your browser.
@@ -102,7 +102,7 @@ Special keys:
 
 ```
 sc-telemetry/
-├── Test.py                  # Main telemetry script (gRPC + Chroma + HTTP server)
+├── telemetry.py                  # Main telemetry script (gRPC + Chroma + HTTP server)
 ├── Dashboard.html           # Web dashboard UI
 └── profiles/
     └── defaultProfile.xml   # Default keybind profile
