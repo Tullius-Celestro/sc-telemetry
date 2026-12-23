@@ -1317,6 +1317,7 @@ def main() -> None:
     last_mode_info = ""
     last_light_info = ""
     last_ship_lights_info = ""
+    last_quantum_state: str | None = None
 
     server = start_http_server()
 
@@ -1351,6 +1352,7 @@ def main() -> None:
                         mining_active = _mode_active(operator_mode, ("MINING", "SALVAGE", "REFUEL"))
                         scan_active = _mode_active(operator_mode, ("SCAN",))
                         doors_open, doors_locked = extract_doors_state(frame)
+                        quantum_state = extract_quantum_state(frame)
                         extra = {
                             "ifcs_esp": extract_ifcs_state(frame, "ifcs_esp"),
                             "ifcs_gsafe": extract_ifcs_state(frame, "ifcs_g_safe"),
@@ -1361,7 +1363,7 @@ def main() -> None:
                             "ifcs_speed_limiter": extract_ifcs_state(frame, "ifcs_speed_limiter"),
                             "doors_open": doors_open,
                             "doors_locked": doors_locked,
-                            "quantum_state": extract_quantum_state(frame),
+                            "quantum_state": quantum_state,
                         }
                         lights.show(
                             subsystems, gear, coupled, cruise, low_vitals, master_mode,
@@ -1403,6 +1405,9 @@ def main() -> None:
                         if gear_info != last_gear_info:
                             last_gear_info = gear_info
                             print(f"Landing gear: {gear_info}")
+                        if quantum_state != last_quantum_state:
+                            last_quantum_state = quantum_state
+                            print(f"Quantum drive: {quantum_state}")
 
                         power_changed = powered is not None and (
                             powered != last_state or source != last_source
