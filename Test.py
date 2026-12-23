@@ -58,6 +58,8 @@ ACTION_MAP = {
     "roll_left": ["v_roll_left"],
     "roll_right": ["v_roll_right"],
     "boost": ["v_afterburner", "v_boost"],
+    "mining": ["v_toggle_mining_mode"],
+    "scan": ["v_toggle_scan_mode"],
 }
 
 # Fallback keys if the XML cannot be read or an action is unbound.
@@ -81,6 +83,8 @@ FALLBACK_KEYS = {
     "roll_left": "Q",
     "roll_right": "E",
     "boost": "LSHIFT",
+    "mining": "M",
+    "scan": "V",
 }
 
 # Modifier key names that the Chroma grid can light up
@@ -533,6 +537,31 @@ def extract_boost_state(frame) -> float | None:
     return None
 
 
+def extract_operator_mode(frame) -> str | None:
+    """Return the actor's operator mode enum name (e.g. MINING, SCAN), or None."""
+    actor = getattr(frame, "actor", None)
+    if not _has_field(actor, "state"):
+        return None
+    state = actor.state
+    if not _has_field(state, "operator_mode"):
+        return None
+    field = state.DESCRIPTOR.fields_by_name["operator_mode"]
+    raw = state.operator_mode
+    if field.enum_type is not None:
+        known = field.enum_type.values_by_number.get(raw)
+        return known.name if known else None
+    return str(raw) if raw else None
+
+
+def _mode_active(mode: str | None, words: tuple[str, ...]) -> bool | None:
+    """True if the operator mode name contains any of the words, False if not,
+    None if the mode is unknown."""
+    if mode is None:
+        return None
+    name = mode.upper()
+    return any(w in name for w in words)
+
+
 class KeyLights:
     """Draws the keys in a background thread. Errors never stop the telemetry."""
 
@@ -552,6 +581,8 @@ class KeyLights:
         self.ship_on = None
         self.vtol = None
         self.boost = None
+        self.mining = None
+        self.scan = None
         self._stop = threading.Event()
         try:
             self.keyboard = ChromaKeyboard()
@@ -571,7 +602,9 @@ class KeyLights:
              noise: int | None = None,
              ship_on: bool | None = None,
              vtol: str | None = None,
-             boost: float | None = None) -> None:
+             boost: float | None = None,
+             mining: bool | None = None,
+             scan: bool | None = None) -> None:
         self.states = dict(states)
         self.gear = gear
         self.coupled = coupled
@@ -586,6 +619,8 @@ class KeyLights:
         self.ship_on = ship_on
         self.vtol = vtol
         self.boost = boost
+        self.mining = mining
+        self.scan = scan
 
     def _run(self) -> None:
         sent = None
@@ -629,6 +664,9 @@ class KeyLights:
                 colours[kb["boost"]] = (shade, shade, shade)
             else:
                 colours[kb["boost"]] = DIM
+            # Mining/salvage/refuel mode (M) and scan mode (V): green = active, red = off
+            colours[kb["mining"]] = {True: GREEN, False: RED, None: AMBER}[self.mining]
+            colours[kb["scan"]] = {True: GREEN, False: RED, None: AMBER}[self.scan]
             background = DIM
             if self.low_vitals and not blink_on:
                 # flash: every key goes dark, then returns in its own colour
@@ -1036,6 +1074,9 @@ def main() -> None:
                         master_mode, mode_info = extract_master_mode(frame)
                         light_amp, light_info = extract_light_amp_state(frame)
                         ship_lights, ship_lights_info = extract_ship_lights_state(frame)
+                        operator_mode = extract_operator_mode(frame)
+                        mining_active = _mode_active(operator_mode, ("MINING", "SALVAGE", "REFUEL"))
+                        scan_active = _mode_active(operator_mode, ("SCAN",))
                         lights.show(
                             subsystems, gear, coupled, cruise, low_vitals, master_mode,
                             light_amp, ship_lights, extract_gimbal_state(frame),
@@ -1044,6 +1085,8 @@ def main() -> None:
                             extract_ship_power(frame),
                             extract_vtol_state(frame),
                             extract_boost_state(frame),
+                            mining_active,
+                            scan_active,
                         )
                         ship_on = extract_ship_power(frame)
                         if ship_on != last_ship_on:

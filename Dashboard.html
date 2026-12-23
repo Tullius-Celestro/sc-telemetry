@@ -657,10 +657,15 @@
 
       // Actor & Location
       const hierarchy = (loc.hierarchy || []).map((h) => h.display_name || h.id).filter(Boolean).join(" › ");
+      const opMode = String(as.operator_mode || "").toUpperCase();
+      const miningActive = opMode ? (opMode.includes("MINING") || opMode.includes("SALVAGE") || opMode.includes("REFUEL")) : undefined;
+      const scanActive = opMode ? opMode.includes("SCAN") : undefined;
       renderRows("secActor", [
         ["Pilot", "actor.state.player_name", as.player_name],
         ["Role", "actor.state.crew_role", as.crew_role],
         ["Mode", "actor.state.operator_mode", as.operator_mode],
+        ["Mining Mode (M)", "actor.state.operator_mode", miningActive],
+        ["Scan Mode (V)", "actor.state.operator_mode", scanActive],
         ["Balance", "actor.state.uec_balance", as.uec_balance ? `${Number(as.uec_balance).toLocaleString()} aUEC` : undefined],
         ["Health", "actor.vitals.health.current", av.health?.current],
         ["Hydration", "actor.vitals.thirst.current", av.thirst?.current !== undefined ? `${Math.round(av.thirst.current)}%` : undefined],
