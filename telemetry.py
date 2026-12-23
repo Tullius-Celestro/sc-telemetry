@@ -783,19 +783,17 @@ def lock_colour(state_name: str | None) -> tuple[int, int, int]:
     return DIM
 
 
-def quantum_style(state_name: str | None) -> tuple[tuple[int, int, int], bool]:
-    """QUANTUM_TRAVEL_STATE -> (colour, blinking): idle/charging=blue steady,
-    aligning=blue blinking (turn-on), traveling/engaged=green steady,
-    cooldown=amber blinking, unknown=dim.
-    Note: the stream has no CHARGING state; IDLE covers charging whether
-    the drive is on or off, so it keeps the B key's blue."""
+def quantum_style(state_name: str | None) -> tuple[tuple[int, int, int] | None, bool]:
+    """QUANTUM_TRAVEL_STATE -> (colour, blinking) for the quantum key.
+
+    Returns (None, False) for IDLE, no data, or unrecognized states, meaning
+    'leave the key's own colour' — on B that is the master mode colour
+    (SCM=red, NAV=blue). Active states override it:
+    aligning=blue blinking, traveling/engaged=green, cooldown=amber blinking.
+    """
     if state_name is None:
-        return DIM, False
+        return None, False
     name = state_name.upper().replace("QUANTUM_TRAVEL_STATE_", "")
-    if not name or name == "UNSPECIFIED":
-        return DIM, False
-    if name == "IDLE":
-        return BLUE, False
     if "TRAVEL" in name or "ENGAGE" in name or "ACTIVE" in name:
         return GREEN, False
     if "ALIGN" in name:
@@ -804,7 +802,7 @@ def quantum_style(state_name: str | None) -> tuple[tuple[int, int, int], bool]:
         return AMBER, True
     if "SPOOL" in name or "CHARGE" in name:
         return BLUE, True
-    return DIM, False
+    return None, False  # IDLE (charging) and anything unrecognized: no override
 
 
 class KeyLights:
@@ -942,7 +940,8 @@ class KeyLights:
             key = kb.get("quantum")
             if key:
                 colour, blinking = quantum_style(self.extra.get("quantum_state"))
-                colours[key] = colour if blink_on or not blinking else OFF
+                if colour is not None:
+                    colours[key] = colour if blink_on or not blinking else OFF
             background = DIM
             if self.low_vitals and not blink_on:
                 # flash: every key goes dark, then returns in its own colour
@@ -981,7 +980,7 @@ GEAR_STYLES = {
     None: (AMBER, False),
 }
 
-MASTER_MODE_COLOURS = {"SCM": GREEN, "NAV": BLUE, None: AMBER}
+MASTER_MODE_COLOURS = {"SCM": RED, "NAV": BLUE, None: AMBER}
 DECOY_FULL = 50  # this many or more is full white, 0 is amber
 NOISE_FULL = 10
 
