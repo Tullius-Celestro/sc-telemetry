@@ -785,7 +785,10 @@ def lock_colour(state_name: str | None) -> tuple[int, int, int]:
 
 def quantum_style(state_name: str | None) -> tuple[tuple[int, int, int], bool]:
     """QUANTUM_TRAVEL_STATE -> (colour, blinking): idle=blue steady,
-    spooling=blue blinking, engaged/active=green steady, unknown=dim."""
+    aligning/spooling/cooldown=blue blinking (active charge phases),
+    traveling/engaged=green steady, unknown=dim.
+    Note: the stream has no CHARGING state; aligning and cooldown
+    are the visible active phases around travel."""
     if state_name is None:
         return DIM, False
     name = state_name.upper().replace("QUANTUM_TRAVEL_STATE_", "")
@@ -793,10 +796,10 @@ def quantum_style(state_name: str | None) -> tuple[tuple[int, int, int], bool]:
         return DIM, False
     if name == "IDLE":
         return BLUE, False
-    if "SPOOL" in name or "CHARGE" in name:
-        return BLUE, True
-    if "ENGAGE" in name or "ACTIVE" in name or "TRAVEL" in name:
+    if "TRAVEL" in name or "ENGAGE" in name or "ACTIVE" in name:
         return GREEN, False
+    if "ALIGN" in name or "SPOOL" in name or "CHARGE" in name or "COOLDOWN" in name:
+        return BLUE, True
     return DIM, False
 
 
