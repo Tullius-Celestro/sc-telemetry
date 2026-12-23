@@ -997,7 +997,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "profiles": list_profiles(),
                 "active": get_active_profile(),
             })
-        elif path == "/api/latest_frame":
+        elif path in ("/api/latest_frame", "/latest_frame.json"):
             self._send_file(LATEST_JSON_PATH, "application/json")
         elif path == "/" or path == "/Dashboard.html":
             self._send_file(BASE_DIR / "Dashboard.html", "text/html")
