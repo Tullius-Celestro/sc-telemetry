@@ -250,6 +250,12 @@
 
     <div class="controls">
       <label class="meta">
+        Profile:
+        <select id="profileSelect">
+          <option value="">Loading...</option>
+        </select>
+      </label>
+      <label class="meta">
         Poll:
         <select id="pollInterval">
           <option value="250">250ms</option>
@@ -319,7 +325,7 @@
   </main>
 
   <script>
-    const JSON_URL = "./latest_frame.json";
+    const JSON_URL = "/api/latest_frame";
     let autoUpdate = true;
     let changesOnly = false;
     let pollTimer = null;
@@ -737,6 +743,40 @@
     });
 
     pollSelect.addEventListener("change", restartTimer);
+
+    // Profile selector
+    const profileSelect = document.getElementById("profileSelect");
+
+    async function loadProfiles() {
+      try {
+        const res = await fetch("/api/profiles", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        profileSelect.innerHTML = data.profiles
+          .map((p) => `<option value="${p}" ${p === data.active ? "selected" : ""}>${p}</option>`)
+          .join("");
+      } catch (err) {
+        profileSelect.innerHTML = `<option value="">Error: ${err.message}</option>`;
+      }
+    }
+
+    profileSelect.addEventListener("change", async () => {
+      const name = profileSelect.value;
+      if (!name) return;
+      try {
+        const res = await fetch("/api/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile: name }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        alert(`Failed to switch profile: ${err.message}`);
+        loadProfiles();
+      }
+    });
+
+    loadProfiles();
     restartTimer();
   </script>
 </body>

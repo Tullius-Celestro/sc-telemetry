@@ -5,7 +5,10 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+from urllib.parse import urlparse
+
 import grpc
 import requests
 from google.protobuf.descriptor import FieldDescriptor
@@ -25,7 +28,8 @@ DEBUG_STREAM = False
 
 LATEST_JSON_PATH = BASE_DIR / "latest_frame.json"
 WRITE_INTERVAL_SEC = 0.5
-PROFILE_XML_PATH = BASE_DIR / "defaultProfile.xml"
+PROFILES_DIR = BASE_DIR / "profiles"
+HTTP_PORT = 8080
 
 
 # ---------------------------------------------------------------------------
@@ -101,6 +105,13 @@ def _base_key(binding: str) -> str | None:
     return None
 
 
+def list_profiles() -> list[str]:
+    """Return sorted list of XML profile filenames in the profiles directory."""
+    if not PROFILES_DIR.exists():
+        return []
+    return sorted(f.name for f in PROFILES_DIR.glob("*.xml"))
+
+
 def load_keybinds(xml_path: Path) -> dict[str, str]:
     """Parse the profile XML and return {concept: KEY} using fallback defaults.
 
@@ -136,20 +147,58 @@ def load_keybinds(xml_path: Path) -> dict[str, str]:
     return binds
 
 
-KEYBINDS = load_keybinds(PROFILE_XML_PATH)
+# ---------------------------------------------------------------------------
+# Shared state for keybinds (updated when profile changes)
+# ---------------------------------------------------------------------------
 
-# Keyboard key that shows each subsystem
-SUBSYSTEM_KEYS = {
-    "shield_generators": KEYBINDS["shield_generators"],
-    "weapons": KEYBINDS["weapons"],
-    "engines": KEYBINDS["engines"],
-}
+_keybinds_lock = threading.Lock()
+_keybinds: dict[str, str] = dict(FALLBACK_KEYS)
+_active_profile: str = ""
 
-# Movement keys are always white
-MOVEMENT_KEYS = "".join(
-    KEYBINDS[k]
-    for k in ("move_forward", "move_back", "move_left", "move_right", "roll_left", "roll_right")
-)
+
+def get_keybinds() -> dict[str, str]:
+    with _keybinds_lock:
+        return dict(_keybinds)
+
+
+def get_active_profile() -> str:
+    with _keybinds_lock:
+        return _active_profile
+
+
+def set_active_profile(name: str) -> bool:
+    """Switch to a different profile. Returns True if the profile exists."""
+    global _keybinds, _active_profile
+    if not name.endswith(".xml"):
+        name += ".xml"
+    xml_path = PROFILES_DIR / name
+    if not xml_path.exists():
+        return False
+    binds = load_keybinds(xml_path)
+    with _keybinds_lock:
+        _keybinds = binds
+        _active_profile = name
+    print(f"Active profile: {name}")
+    print(f"  Keybinds: {binds}")
+    return True
+
+
+# Initialize with the default profile
+_default = PROFILES_DIR / "defaultProfile.xml"
+if _default.exists():
+    set_active_profile("defaultProfile.xml")
+else:
+    profiles = list_profiles()
+    if profiles:
+        set_active_profile(profiles[0])
+    else:
+        print(f"No profiles found in {PROFILES_DIR}; using fallback keybinds.")
+
+
+def current_keys() -> dict[str, str]:
+    """Convenience: return the currently active keybinds."""
+    return get_keybinds()
+
 
 POWER_BOOL_NAMES = (
     "powerplants",
@@ -256,28 +305,6 @@ class ChromaKeyboard:
     def __exit__(self, *exc):
         self.close()
 
-
-COUPLED_KEY = KEYBINDS["coupled"]
-SHIP_KEY = KEYBINDS["ship_power"]
-GIMBAL_KEY = KEYBINDS["gimbal"]
-DECOY_KEY = KEYBINDS["decoy"]
-DECOY_FULL = 50  # this many or more is full white, 0 is amber
-NOISE_KEY = KEYBINDS["noise"]
-NOISE_FULL = 10
-LIGHT_AMP_KEY = KEYBINDS["light_amp"]
-MASTER_MODE_KEY = KEYBINDS["master_mode"]
-MASTER_MODE_COLOURS = {"SCM": GREEN, "NAV": BLUE, None: AMBER}
-GEAR_KEY = KEYBINDS["gear"]
-VTOL_KEY = KEYBINDS["vtol"]
-BLINK_SEC = 0.4
-# gear state -> (colour, blinking)
-GEAR_STYLES = {
-    "RETRACTED": (RED, False),
-    "DEPLOYED": (GREEN, False),
-    "RETRACTING": (RED, True),
-    "DEPLOYING": (GREEN, True),
-    None: (AMBER, False),
-}
 
 VK_LEFT_ALT = 0xA4  # Windows key codes
 VK_RIGHT_ALT = 0xA5
@@ -522,29 +549,39 @@ class KeyLights:
     def _run(self) -> None:
         sent = None
         while not self._stop.wait(0.05):
+            kb = current_keys()
+            subsystem_keys = {
+                "shield_generators": kb["shield_generators"],
+                "weapons": kb["weapons"],
+                "engines": kb["engines"],
+            }
+            movement_keys = "".join(
+                kb[k]
+                for k in ("move_forward", "move_back", "move_left", "move_right", "roll_left", "roll_right")
+            )
             blink_on = int(time.monotonic() / BLINK_SEC) % 2 == 0
-            colours = {key: WHITE for key in MOVEMENT_KEYS}
-            for name, key in SUBSYSTEM_KEYS.items():
+            colours = {key: WHITE for key in movement_keys}
+            for name, key in subsystem_keys.items():
                 state = self.states.get(name)
                 if self.ship_on is False:
                     state = False  # ship off: shields, weapons and engines are off too
                 colours[key] = {True: GREEN, False: RED, None: AMBER}[state]
-            colours[SHIP_KEY] = {True: GREEN, False: RED, None: AMBER}[self.ship_on]
-            colours[COUPLED_KEY] = {True: GREEN, False: RED, None: AMBER}[
+            colours[kb["ship_power"]] = {True: GREEN, False: RED, None: AMBER}[self.ship_on]
+            colours[kb["coupled"]] = {True: GREEN, False: RED, None: AMBER}[
                 self.cruise if key_is_held(VK_LEFT_ALT) else self.coupled
             ]
-            colours[MASTER_MODE_KEY] = MASTER_MODE_COLOURS[self.master_mode]
-            colours[LIGHT_AMP_KEY] = {True: GREEN, False: RED, None: AMBER}[
+            colours[kb["master_mode"]] = MASTER_MODE_COLOURS[self.master_mode]
+            colours[kb["light_amp"]] = {True: GREEN, False: RED, None: AMBER}[
                 self.light_amp if key_is_held(VK_RIGHT_ALT) else self.ship_lights
             ]
-            colours[GIMBAL_KEY] = {True: GREEN, False: RED, None: AMBER}[self.gimbals]
-            colours[DECOY_KEY] = count_colour(self.decoys, DECOY_FULL)
-            colours[NOISE_KEY] = count_colour(self.noise, NOISE_FULL)
+            colours[kb["gimbal"]] = {True: GREEN, False: RED, None: AMBER}[self.gimbals]
+            colours[kb["decoy"]] = count_colour(self.decoys, DECOY_FULL)
+            colours[kb["noise"]] = count_colour(self.noise, NOISE_FULL)
             colour, blinking = GEAR_STYLES[self.gear]
-            colours[GEAR_KEY] = colour if blink_on or not blinking else OFF
+            colours[kb["gear"]] = colour if blink_on or not blinking else OFF
             # VTOL uses the same colours as the gear, but stays off if the ship has none
             colour, blinking = GEAR_STYLES[self.vtol] if self.vtol else (OFF, False)
-            colours[VTOL_KEY] = colour if blink_on or not blinking else OFF
+            colours[kb["vtol"]] = colour if blink_on or not blinking else OFF
             background = DIM
             if self.low_vitals and not blink_on:
                 # flash: every key goes dark, then returns in its own colour
@@ -571,6 +608,21 @@ class KeyLights:
             self._stop.set()
             self._thread.join(timeout=3)
             self.keyboard.close()
+
+
+BLINK_SEC = 0.4
+# gear state -> (colour, blinking)
+GEAR_STYLES = {
+    "RETRACTED": (RED, False),
+    "DEPLOYED": (GREEN, False),
+    "RETRACTING": (RED, True),
+    "DEPLOYING": (GREEN, True),
+    None: (AMBER, False),
+}
+
+MASTER_MODE_COLOURS = {"SCM": GREEN, "NAV": BLUE, None: AMBER}
+DECOY_FULL = 50  # this many or more is full white, 0 is amber
+NOISE_FULL = 10
 
 
 def _find_gear_field(msg, path: str, inside_gear: bool = False, word: str = "gear"):
@@ -818,6 +870,78 @@ def write_latest_frame_json(frame_dict: dict, frame_count: int) -> None:
     tmp_path.replace(LATEST_JSON_PATH)
 
 
+# ---------------------------------------------------------------------------
+# HTTP server: serves the dashboard and profile API
+# ---------------------------------------------------------------------------
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass  # suppress request logging
+
+    def _send_json(self, obj, status=200):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path: Path, content_type: str):
+        if not path.exists():
+            self.send_error(404)
+            return
+        body = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/profiles":
+            self._send_json({
+                "profiles": list_profiles(),
+                "active": get_active_profile(),
+            })
+        elif path == "/api/latest_frame":
+            self._send_file(LATEST_JSON_PATH, "application/json")
+        elif path == "/" or path == "/Dashboard.html":
+            self._send_file(BASE_DIR / "Dashboard.html", "text/html")
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/profile":
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length)
+            try:
+                data = json.loads(body)
+                name = data.get("profile", "")
+            except json.JSONDecodeError:
+                self._send_json({"error": "invalid JSON"}, 400)
+                return
+            if set_active_profile(name):
+                self._send_json({"ok": True, "active": get_active_profile()})
+            else:
+                self._send_json({"error": f"profile not found: {name}"}, 404)
+        else:
+            self.send_error(404)
+
+
+def start_http_server() -> HTTPServer:
+    server = HTTPServer(("127.0.0.1", HTTP_PORT), DashboardHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    print(f"Dashboard: http://127.0.0.1:{HTTP_PORT}/")
+    return server
+
+
 def main() -> None:
     stub_cls = find_service_stub(api_pb2_grpc)
     request = build_stream_request()
@@ -839,6 +963,8 @@ def main() -> None:
     last_mode_info = ""
     last_light_info = ""
     last_ship_lights_info = ""
+
+    server = start_http_server()
 
     lights = KeyLights()
     lights.show({})  # amber until the first frame arrives
@@ -969,6 +1095,7 @@ def main() -> None:
         print("\nStopped.")
     finally:
         lights.close()
+        server.shutdown()
 
 
 if __name__ == "__main__":
