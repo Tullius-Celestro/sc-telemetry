@@ -69,7 +69,32 @@ ACTION_MAP = {
     "assign_weapons": ["v_engineering_assignment_weapons_increase"],
     "assign_engines": ["v_engineering_assignment_engine_increase"],
     "assign_shields": ["v_engineering_assignment_shields_increase"],
+    # Optional concepts: lit only when the user binds a key in their profile.
+    "ifcs_esp": ["v_ifcs_toggle_esp"],
+    "ifcs_gsafe": ["v_ifcs_toggle_gforce_safety"],
+    "ifcs_stability": ["v_ifcs_stability_toggle"],
+    "ifcs_gravity_comp": ["v_ifcs_gravity_compensation_toggle"],
+    "ifcs_wind_comp": ["v_ifcs_wind_compensation_toggle"],
+    "ifcs_proximity": ["v_ifcs_proximity_assist_toggle"],
+    "ifcs_speed_limiter": ["v_ifcs_speed_limiter_toggle"],
+    "doors": ["v_toggle_all_doors"],
+    "door_locks": ["v_toggle_all_doorlocks"],
+    "quantum": ["v_toggle_qdrive_engagement"],
 }
+
+# Boolean on/off concepts that have no fallback key: dark when unbound.
+OPTIONAL_BOOL_CONCEPTS = (
+    "ifcs_esp",
+    "ifcs_gsafe",
+    "ifcs_stability",
+    "ifcs_gravity_comp",
+    "ifcs_wind_comp",
+    "ifcs_proximity",
+    "ifcs_speed_limiter",
+)
+
+# All concepts without fallback keys (booleans plus doors and quantum).
+OPTIONAL_CONCEPTS = OPTIONAL_BOOL_CONCEPTS + ("doors", "door_locks", "quantum")
 
 # Fallback keys if the XML cannot be read or an action is unbound.
 FALLBACK_KEYS = {
@@ -139,12 +164,15 @@ def list_profiles() -> list[str]:
     return sorted(f.name for f in PROFILES_DIR.glob("*.xml"))
 
 
-def load_keybinds(xml_path: Path) -> dict[str, str]:
+def load_keybinds(xml_path: Path) -> dict[str, str | None]:
     """Parse the profile XML and return {concept: KEY} using fallback defaults.
 
     If the file is missing or an action is unbound, the fallback key is used.
+    Optional concepts (no fallback) stay None until bound in the profile.
     """
-    binds = dict(FALLBACK_KEYS)
+    binds: dict[str, str | None] = dict(FALLBACK_KEYS)
+    for concept in OPTIONAL_CONCEPTS:
+        binds[concept] = None
     if not xml_path.exists():
         print(f"Profile XML not found at {xml_path}; using fallback keybinds.")
         return binds
@@ -179,11 +207,14 @@ def load_keybinds(xml_path: Path) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 _keybinds_lock = threading.Lock()
-_keybinds: dict[str, str] = dict(FALLBACK_KEYS)
+_keybinds: dict[str, str | None] = {
+    **FALLBACK_KEYS,
+    **{concept: None for concept in OPTIONAL_CONCEPTS},
+}
 _active_profile: str = ""
 
 
-def get_keybinds() -> dict[str, str]:
+def get_keybinds() -> dict[str, str | None]:
     with _keybinds_lock:
         return dict(_keybinds)
 
@@ -222,7 +253,7 @@ else:
         print(f"No profiles found in {PROFILES_DIR}; using fallback keybinds.")
 
 
-def current_keys() -> dict[str, str]:
+def current_keys() -> dict[str, str | None]:
     """Convenience: return the currently active keybinds."""
     return get_keybinds()
 
@@ -664,6 +695,108 @@ def annunciator_colour(state_name: str | None) -> tuple[int, int, int]:
     return WHITE
 
 
+def extract_ifcs_state(frame, name: str) -> bool | None:
+    """Return the enabled state of an IFCS setting (e.g. 'ifcs_esp'), or None."""
+    vehicle = getattr(frame, "vehicle", None)
+    if not _has_field(vehicle, "state"):
+        return None
+    state = vehicle.state
+    if not _has_field(state, "flight"):
+        return None
+    flight = state.flight
+    if not _has_field(flight, "settings"):
+        return None
+    settings = flight.settings
+    if not _has_field(settings, name):
+        return None
+    sub = getattr(settings, name)
+    for leaf in ("enabled", "active"):
+        if leaf in sub.DESCRIPTOR.fields_by_name:
+            return bool(getattr(sub, leaf))
+    return None
+
+
+def extract_doors_state(frame) -> tuple[str | None, str | None]:
+    """Return (open_state, lock_state) short enum names, or (None, None)."""
+    vehicle = getattr(frame, "vehicle", None)
+    if not _has_field(vehicle, "state"):
+        return None, None
+    state = vehicle.state
+    if not _has_field(state, "doors"):
+        return None, None
+    doors = state.doors
+    result: list[str | None] = []
+    for name in ("open_state", "lock_state"):
+        if not _has_field(doors, name):
+            result.append(None)
+            continue
+        field = doors.DESCRIPTOR.fields_by_name[name]
+        raw = getattr(doors, name)
+        if field.enum_type is not None:
+            known = field.enum_type.values_by_number.get(raw)
+            result.append(known.name if known else None)
+        else:
+            result.append(str(raw) if raw else None)
+    return result[0], result[1]
+
+
+def extract_quantum_state(frame) -> str | None:
+    """Return the quantum travel state short name (e.g. IDLE, ENGAGED), or None."""
+    vehicle = getattr(frame, "vehicle", None)
+    if not _has_field(vehicle, "state"):
+        return None
+    state = vehicle.state
+    if not _has_field(state, "quantum_travel"):
+        return None
+    qt = state.quantum_travel
+    if not _has_field(qt, "state"):
+        return None
+    field = qt.DESCRIPTOR.fields_by_name["state"]
+    raw = qt.state
+    if field.enum_type is not None:
+        known = field.enum_type.values_by_number.get(raw)
+        return known.name if known else None
+    return str(raw) if raw else None
+
+
+def door_colour(state_name: str | None) -> tuple[int, int, int]:
+    """DOOR_OPEN_STATE: CLOSED=green (secured), OPENED=amber, unknown=dim."""
+    if state_name is None:
+        return DIM
+    name = state_name.upper().replace("DOOR_OPEN_STATE_", "")
+    if "CLOSE" in name:
+        return GREEN
+    if "OPEN" in name:
+        return AMBER
+    return DIM
+
+
+def lock_colour(state_name: str | None) -> tuple[int, int, int]:
+    """DOOR_LOCK_STATE: LOCKED=green, UNLOCKED=red, unknown=dim."""
+    if state_name is None:
+        return DIM
+    name = state_name.upper().replace("DOOR_LOCK_STATE_", "")
+    if "UNLOCK" in name:
+        return RED
+    if "LOCK" in name:
+        return GREEN
+    return DIM
+
+
+def quantum_colour(state_name: str | None) -> tuple[int, int, int]:
+    """QUANTUM_TRAVEL_STATE: idle=dim, spooling=amber, engaged/active=green."""
+    if state_name is None:
+        return DIM
+    name = state_name.upper().replace("QUANTUM_TRAVEL_STATE_", "")
+    if not name or name == "UNSPECIFIED" or name == "IDLE":
+        return DIM
+    if "SPOOL" in name or "CHARGE" in name:
+        return AMBER
+    if "ENGAGE" in name or "ACTIVE" in name or "TRAVEL" in name:
+        return GREEN
+    return DIM
+
+
 class KeyLights:
     """Draws the keys in a background thread. Errors never stop the telemetry."""
 
@@ -688,6 +821,7 @@ class KeyLights:
         self.assign_weapons = None
         self.assign_engines = None
         self.assign_shields = None
+        self.extra: dict = {}
         self._stop = threading.Event()
         try:
             self.keyboard = ChromaKeyboard()
@@ -712,7 +846,8 @@ class KeyLights:
              scan: bool | None = None,
              assign_weapons: str | None = None,
              assign_engines: str | None = None,
-             assign_shields: str | None = None) -> None:
+             assign_shields: str | None = None,
+             extra: dict | None = None) -> None:
         self.states = dict(states)
         self.gear = gear
         self.coupled = coupled
@@ -732,6 +867,7 @@ class KeyLights:
         self.assign_weapons = assign_weapons
         self.assign_engines = assign_engines
         self.assign_shields = assign_shields
+        self.extra = extra or {}
 
     def _run(self) -> None:
         sent = None
@@ -782,6 +918,20 @@ class KeyLights:
             colours[kb["assign_weapons"]] = annunciator_colour(self.assign_weapons)
             colours[kb["assign_engines"]] = annunciator_colour(self.assign_engines)
             colours[kb["assign_shields"]] = annunciator_colour(self.assign_shields)
+            # Optional profile-bound indicators: only lit when the user bound a key
+            for concept in OPTIONAL_BOOL_CONCEPTS:
+                key = kb.get(concept)
+                if key:
+                    colours[key] = {True: GREEN, False: RED, None: DIM}[self.extra.get(concept)]
+            key = kb.get("doors")
+            if key:
+                colours[key] = door_colour(self.extra.get("doors_open"))
+            key = kb.get("door_locks")
+            if key:
+                colours[key] = lock_colour(self.extra.get("doors_locked"))
+            key = kb.get("quantum")
+            if key:
+                colours[key] = quantum_colour(self.extra.get("quantum_state"))
             background = DIM
             if self.low_vitals and not blink_on:
                 # flash: every key goes dark, then returns in its own colour
@@ -1196,6 +1346,19 @@ def main() -> None:
                         operator_mode = extract_operator_mode(frame)
                         mining_active = _mode_active(operator_mode, ("MINING", "SALVAGE", "REFUEL"))
                         scan_active = _mode_active(operator_mode, ("SCAN",))
+                        doors_open, doors_locked = extract_doors_state(frame)
+                        extra = {
+                            "ifcs_esp": extract_ifcs_state(frame, "ifcs_esp"),
+                            "ifcs_gsafe": extract_ifcs_state(frame, "ifcs_g_safe"),
+                            "ifcs_stability": extract_ifcs_state(frame, "ifcs_stability"),
+                            "ifcs_gravity_comp": extract_ifcs_state(frame, "ifcs_gravity_compensation"),
+                            "ifcs_wind_comp": extract_ifcs_state(frame, "ifcs_wind_compensation"),
+                            "ifcs_proximity": extract_ifcs_state(frame, "ifcs_proximity_assist"),
+                            "ifcs_speed_limiter": extract_ifcs_state(frame, "ifcs_speed_limiter"),
+                            "doors_open": doors_open,
+                            "doors_locked": doors_locked,
+                            "quantum_state": extract_quantum_state(frame),
+                        }
                         lights.show(
                             subsystems, gear, coupled, cruise, low_vitals, master_mode,
                             light_amp, ship_lights, extract_gimbal_state(frame),
@@ -1209,6 +1372,7 @@ def main() -> None:
                             extract_annunciator(frame, "wpn"),
                             extract_annunciator(frame, "thr"),
                             extract_annunciator(frame, "shld"),
+                            extra=extra,
                         )
                         ship_on = extract_ship_power(frame)
                         if ship_on != last_ship_on:
