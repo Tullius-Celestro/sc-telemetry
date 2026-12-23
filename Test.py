@@ -57,6 +57,7 @@ ACTION_MAP = {
     "move_right": ["v_strafe_right"],
     "roll_left": ["v_roll_left"],
     "roll_right": ["v_roll_right"],
+    "boost": ["v_afterburner", "v_boost"],
 }
 
 # Fallback keys if the XML cannot be read or an action is unbound.
@@ -79,6 +80,12 @@ FALLBACK_KEYS = {
     "move_right": "D",
     "roll_left": "Q",
     "roll_right": "E",
+    "boost": "LSHIFT",
+}
+
+# Modifier key names that the Chroma grid can light up
+MODIFIER_KEYS = {
+    "lshift": "LSHIFT",
 }
 
 
@@ -96,6 +103,8 @@ def _base_key(binding: str) -> str | None:
     if not key:
         return None
     lower = key.lower()
+    if lower in MODIFIER_KEYS:
+        return MODIFIER_KEYS[lower]
     # Skip mouse buttons and other non-letter keys we do not light up
     if lower.startswith("mouse") or lower in ("mwheel_up", "mwheel_down"):
         return None
@@ -235,7 +244,7 @@ DIM = (10, 10, 10)
 OFF = (0, 0, 0)
 
 # Key name -> (row, column) in Razer's 6 x 22 keyboard grid
-KEYS = {"ESC": (0, 1), "SPACE": (5, 7)}
+KEYS = {"ESC": (0, 1), "SPACE": (5, 7), "LSHIFT": (4, 1)}
 KEYS.update({f"F{n}": (0, n + 2) for n in range(1, 13)})
 KEYS.update({k: (1, c) for c, k in enumerate("1234567890", start=2)})
 KEYS.update({k: (2, c) for c, k in enumerate("QWERTYUIOP", start=2)})
@@ -281,7 +290,10 @@ class ChromaKeyboard:
         self.grid = [[_bgr(rgb)] * COLS for _ in range(ROWS)]
 
     def set_key(self, name, rgb):
-        row, col = KEYS[name.upper()]
+        key = name.upper()
+        if key not in KEYS:
+            return
+        row, col = KEYS[key]
         self.grid[row][col] = _bgr(rgb)
 
     def apply(self):
@@ -495,6 +507,32 @@ def extract_ship_power(frame) -> bool | None:
     return bool(vehicle.state.power.powerplants)
 
 
+def extract_boost_state(frame) -> float | None:
+    """Return boost reserve level (0.0-1.0), or None if not available."""
+    vehicle = getattr(frame, "vehicle", None)
+    if not _has_field(vehicle, "state"):
+        return None
+    state = vehicle.state
+    if not _has_field(state, "flight"):
+        return None
+    flight = state.flight
+    if not _has_field(flight, "instruments"):
+        return None
+    inst = flight.instruments
+    if not _has_field(inst, "boost"):
+        return None
+    boost = inst.boost
+    if not _has_field(boost, "reserves"):
+        return None
+    reserves = boost.reserves
+    if isinstance(reserves, (int, float)):
+        value = float(reserves)
+        if value > 1.0:  # some builds send 0-100 instead of 0-1
+            value /= 100.0
+        return max(0.0, min(1.0, value))
+    return None
+
+
 class KeyLights:
     """Draws the keys in a background thread. Errors never stop the telemetry."""
 
@@ -513,6 +551,7 @@ class KeyLights:
         self.noise = None
         self.ship_on = None
         self.vtol = None
+        self.boost = None
         self._stop = threading.Event()
         try:
             self.keyboard = ChromaKeyboard()
@@ -531,7 +570,8 @@ class KeyLights:
              decoys: int | None = None,
              noise: int | None = None,
              ship_on: bool | None = None,
-             vtol: str | None = None) -> None:
+             vtol: str | None = None,
+             boost: float | None = None) -> None:
         self.states = dict(states)
         self.gear = gear
         self.coupled = coupled
@@ -545,6 +585,7 @@ class KeyLights:
         self.noise = noise
         self.ship_on = ship_on
         self.vtol = vtol
+        self.boost = boost
 
     def _run(self) -> None:
         sent = None
@@ -582,6 +623,12 @@ class KeyLights:
             # VTOL uses the same colours as the gear, but stays off if the ship has none
             colour, blinking = GEAR_STYLES[self.vtol] if self.vtol else (OFF, False)
             colours[kb["vtol"]] = colour if blink_on or not blinking else OFF
+            # Boost: white at full reserve, fading to black as it depletes
+            if self.boost is not None:
+                shade = round(255 * max(0.0, min(self.boost, 1.0)))
+                colours[kb["boost"]] = (shade, shade, shade)
+            else:
+                colours[kb["boost"]] = DIM
             background = DIM
             if self.low_vitals and not blink_on:
                 # flash: every key goes dark, then returns in its own colour
@@ -996,6 +1043,7 @@ def main() -> None:
                             extract_countermeasure_count(frame, "NOISE"),
                             extract_ship_power(frame),
                             extract_vtol_state(frame),
+                            extract_boost_state(frame),
                         )
                         ship_on = extract_ship_power(frame)
                         if ship_on != last_ship_on:
