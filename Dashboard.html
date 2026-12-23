@@ -185,6 +185,8 @@
     }
     .pill.on { color: var(--green); border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.1); }
     .pill.off { color: var(--red); border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.1); }
+    .pill.blue { color: var(--cyan); border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }
+    .pill.amber { color: var(--amber); border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.1); }
 
     .sub-list {
       margin-top: 10px;
@@ -452,6 +454,31 @@
         .replace(/^GAME_STATE_/, "");
     }
 
+    // Colour-coded pills matching the keyboard lights on the B key.
+    function masterModePill(mode) {
+      if (!mode) return { pill: "", text: "—" };
+      const name = String(mode).toUpperCase();
+      if (name.includes("SCM")) return { pill: "off", text: "SCM" };
+      if (name.includes("NAV")) return { pill: "blue", text: "NAV" };
+      return { pill: "", text: shortEnum(name) };
+    }
+
+    function quantumPill(state, masterMode) {
+      if (!state) return { pill: "", text: "—" };
+      const name = String(state).toUpperCase();
+      if (name.endsWith("IDLE")) {
+        // IDLE (charging): no override on B — show the master mode colour
+        const mm = masterModePill(masterMode);
+        return { pill: mm.pill, text: `IDLE · ${mm.text}` };
+      }
+      if (name.includes("ALIGN")) return { pill: "blue", text: "ALIGNING" };
+      if (name.includes("TRAVEL") || name.includes("ENGAGE") || name.includes("ACTIVE")) {
+        return { pill: "on", text: shortEnum(name) };
+      }
+      if (name.includes("COOLDOWN")) return { pill: "amber", text: "COOLDOWN" };
+      return { pill: "", text: shortEnum(name) };
+    }
+
     function fmt(v) {
       if (v === undefined || v === null || v === "") return "—";
       if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(2);
@@ -489,6 +516,8 @@
         if (typeof rawVal === "boolean") {
           const cls = rawVal ? "on" : "off";
           valCell = `<span class="v ${changed ? "changed" : ""}"><span class="pill ${cls}">${rawVal ? "ON" : "OFF"}</span></span>`;
+        } else if (rawVal && typeof rawVal === "object" && rawVal.pill !== undefined) {
+          valCell = `<span class="v ${changed ? "changed" : ""}"><span class="pill ${rawVal.pill}">${escapeHtml(rawVal.text)}</span></span>`;
         } else {
           valCell = `<span class="v ${changed ? "changed" : ""}">${escapeHtml(fmt(rawVal))}</span>`;
         }
@@ -577,8 +606,8 @@
         ["Class", "vehicle.state.class_name", vs.class_name],
         ["Manufacturer", "vehicle.state.manufacturer", vs.manufacturer],
         ["Hull Health", "vehicle.state.health", vs.health !== undefined ? `${Math.round(vs.health * 100)}%` : undefined],
-        ["Master Mode", "vehicle.state.master_mode.mode", vs.master_mode?.mode],
-        ["Quantum Drive", "vehicle.state.quantum_travel.state", qt.state],
+        ["Master Mode", "vehicle.state.master_mode.mode", masterModePill(vs.master_mode?.mode)],
+        ["Quantum Drive", "vehicle.state.quantum_travel.state", quantumPill(qt.state, vs.master_mode?.mode)],
         ["Shield Faces", "vehicle.state.shields.faces", Array.isArray(shields.faces) ? shields.faces.map((n) => Math.round(n * 100) + "%").join(" / ") : undefined],
         ["Hydrogen Fuel", "vehicle.state.flight.instruments.hydrogen_fuel", formatFuelStream(h2Raw)],
         ["Quantum Fuel", "vehicle.state.flight.instruments.quantum_fuel", formatFuelStream(qtRaw)],
