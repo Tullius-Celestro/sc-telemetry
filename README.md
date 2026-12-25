@@ -93,7 +93,7 @@ Keys light up with these colours:
 | Blinking | In transition (gear deploying/retracting) |
 
 Special keys:
-- **Hold Left Alt** — the coupled key shows cruise state instead
+- **Hold Left Alt** — the coupled key (C) shows speed limiter state instead
 - **Hold Right Alt** — the lights key shows light amplification state instead
 - **Hold F** — only the F key stays lit (dashboard focus mode)
 - **Low hydration/hunger** — all keys flash to grab your attention
