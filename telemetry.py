@@ -903,7 +903,7 @@ class KeyLights:
                 colours[key] = {True: GREEN, False: RED, None: AMBER}[state]
             colours[kb["ship_power"]] = {True: GREEN, False: RED, None: AMBER}[self.ship_on]
             colours[kb["coupled"]] = {True: GREEN, False: RED, None: AMBER}[
-                self.cruise if key_is_held(VK_LEFT_ALT) else self.coupled
+                self.extra.get("ifcs_speed_limiter") if key_is_held(VK_LEFT_ALT) else self.coupled
             ]
             colours[kb["master_mode"]] = MASTER_MODE_COLOURS[self.master_mode]
             colours[kb["light_amp"]] = {True: GREEN, False: RED, None: AMBER}[
@@ -933,8 +933,11 @@ class KeyLights:
             # Optional profile-bound indicators: only lit when the user bound a key
             for concept in OPTIONAL_BOOL_CONCEPTS:
                 key = kb.get(concept)
-                if key:
-                    colours[key] = {True: GREEN, False: RED, None: DIM}[self.extra.get(concept)]
+                if not key:
+                    continue
+                if concept == "ifcs_speed_limiter" and key == kb["coupled"]:
+                    continue
+                colours[key] = {True: GREEN, False: RED, None: DIM}[self.extra.get(concept)]
             key = kb.get("doors")
             if key:
                 colours[key] = door_colour(self.extra.get("doors_open"))
