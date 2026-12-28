@@ -1,6 +1,7 @@
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -29,6 +30,8 @@ if str(GEN_DIR) not in sys.path:
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 
 SC_TELEMETRY_ADDR = "127.0.0.1:2942"
+GAME_PROCESS_NAME = "StarCitizen.exe"
+GAME_POLL_INTERVAL_SEC = 2.0
 PASSPHRASE = os.environ.get("SC_TELEMETRY_PASSPHRASE", "")
 DEBUG_STREAM = False
 
@@ -407,6 +410,47 @@ def key_pressed(code: int) -> bool:
     prev = _key_prev_state.get(code, False)
     _key_prev_state[code] = down
     return down and not prev
+
+
+def game_is_running() -> bool:
+    """Return whether Star Citizen is running; unknown means running."""
+    if sys.platform != "win32":
+        return True
+    try:
+        result = subprocess.run(
+            [
+                "tasklist",
+                "/FI",
+                f"IMAGENAME eq {GAME_PROCESS_NAME}",
+                "/FO",
+                "CSV",
+                "/NH",
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=2,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if result.returncode != 0:
+        return True
+    return GAME_PROCESS_NAME.lower() in result.stdout.lower()
+
+
+class GameProcessMonitor:
+    def __init__(self) -> None:
+        self._last_check: float | None = None
+        self.running = True
+
+    def is_running(self) -> bool:
+        now = time.monotonic()
+        if self._last_check is None or now - self._last_check >= GAME_POLL_INTERVAL_SEC:
+            self.running = game_is_running()
+            self._last_check = now
+        return self.running
 
 
 def flatten_dict(obj, prefix: str = "") -> dict:
@@ -1337,8 +1381,26 @@ def main() -> None:
     lights = KeyLights()
     lights.show({})  # amber until the first frame arrives
 
+    game_monitor = GameProcessMonitor()
+    game_paused = False
+
+    def update_game_pause() -> None:
+        nonlocal game_paused
+        if game_monitor.is_running():
+            if game_paused:
+                print("Star Citizen detected; resuming telemetry.")
+                game_paused = False
+        elif not game_paused:
+            print("Star Citizen is not running; pausing telemetry.")
+            lights.show({})
+            game_paused = True
+
     try:
         while True:
+            update_game_pause()
+            if game_paused:
+                time.sleep(GAME_POLL_INTERVAL_SEC)
+                continue
             try:
                 with grpc.insecure_channel(SC_TELEMETRY_ADDR) as channel:
                     stub = stub_cls(channel)
@@ -1347,6 +1409,9 @@ def main() -> None:
                     print(f"Writing dashboard frames to {LATEST_JSON_PATH}")
 
                     for frame in stream_fn(request, metadata=metadata):
+                        update_game_pause()
+                        if game_paused:
+                            break
                         frame_count += 1
                         if DEBUG_FKEYS:
                             pressed = [vk for vk in FKEY_DEBUG if key_pressed(vk)]
@@ -1484,6 +1549,9 @@ def main() -> None:
                             )
 
             except grpc.RpcError as exc:
+                update_game_pause()
+                if game_paused:
+                    continue
                 lights.show({})  # amber while the stream is down
                 code = exc.code().name if exc.code() else "UNKNOWN"
                 print(f"Telemetry stream error ({code}); retrying in 3s...")
