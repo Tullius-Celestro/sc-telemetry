@@ -98,6 +98,10 @@ Special keys:
 - **Hold F** — only the F key stays lit (dashboard focus mode)
 - **Low hydration/hunger** — all keys flash to grab your attention
 
+### Position calculator
+
+Paste `Coordinates: x:... y:... z:...` into the dashboard's **Position Calculator** and select **Set new fix**. The dashboard displays the last actual fix, an approximate calculated position, and the correction from the previous estimate. Movement is estimated from telemetry heading, speed, and vertical speed; each new fix resets the calculated position and motion baseline so drift correction starts from that point. The X/Y integration assumes heading 0° points along +Y and 90° along +X, with Z updated from vertical speed. This is an approximation, not precise telemetry-provided positioning.
+
 ## Project structure
 
 ```

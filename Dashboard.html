@@ -85,6 +85,38 @@
       font-size: 12px;
     }
 
+    .position-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .position-form label {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .position-form textarea {
+      width: 100%;
+      resize: vertical;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .position-form button {
+      align-self: flex-start;
+    }
+
+    .position-note {
+      margin: 0 0 10px;
+      white-space: normal;
+    }
+
     button, select {
       background: var(--panel-2);
       color: var(--text);
@@ -300,6 +332,17 @@
     </section>
 
     <section class="card">
+      <h2>Position Calculator</h2>
+      <form id="positionForm" class="position-form">
+        <label for="coordinatesInput">Actual X/Y/Z fix</label>
+        <textarea id="coordinatesInput" rows="2" placeholder="Coordinates: x:0 y:0 z:0"></textarea>
+        <button type="submit">Set new fix</button>
+      </form>
+      <p id="positionStatus" class="meta position-note">Paste coordinates to start or correct the estimate.</p>
+      <div id="secPosition" class="kv"></div>
+    </section>
+
+    <section class="card">
       <h2>IFCS &amp; Doors</h2>
       <div id="secIfcs" class="kv"></div>
     </section>
@@ -337,6 +380,12 @@
     const changeHistory = [];
     let lastShipOn = null;
     let noticeTimer = null;
+    let positionCalculator = {
+      fix: null,
+      estimated: null,
+      lastSample: null,
+      correction: null,
+    };
 
     // Badge shows the current state; a notice pops up when the ship is switched on or off
     function showShipPower(on) {
@@ -524,6 +573,96 @@
         return `<div class="k ${hidden}" title="${escapeHtml(path || label)}">${escapeHtml(label)}</div>${valCell.replace('class="v', `class="${hidden} v`)}`;
       }).join("");
       el.innerHTML = html || `<div class="k">No data</div><div class="v">—</div>`;
+    }
+
+    function parseCoordinates(text) {
+      const values = {};
+      const pattern = /([xyz])\s*[:=]\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?)/gi;
+      for (const match of text.matchAll(pattern)) {
+        values[match[1].toLowerCase()] = Number(match[2]);
+      }
+      if (!["x", "y", "z"].every((axis) => Number.isFinite(values[axis]))) return null;
+      return { x: values.x, y: values.y, z: values.z };
+    }
+
+    function formatPosition(position) {
+      if (!position) return undefined;
+      return ["x", "y", "z"]
+        .map((axis) => `${axis}:${Number(position[axis]).toLocaleString(undefined, { maximumFractionDigits: 3 })}`)
+        .join(" ");
+    }
+
+    function distanceBetween(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    }
+
+    function renderPositionCalculator() {
+      const rows = [
+        ["Last actual fix", "position.fix", formatPosition(positionCalculator.fix)],
+        ["Calculated position", "position.estimated", formatPosition(positionCalculator.estimated)],
+        [
+          "Correction at last fix",
+          "position.correction",
+          positionCalculator.correction === null
+            ? undefined
+            : `${positionCalculator.correction.toLocaleString(undefined, { maximumFractionDigits: 3 })} units`,
+        ],
+      ];
+      renderRows("secPosition", rows, new Set(rows.map((row) => row[1])));
+      document.getElementById("positionStatus").textContent = positionCalculator.fix
+        ? "Approximate heading + speed estimate. A new fix resets the calculation and corrects drift."
+        : "Paste coordinates to start or correct the estimate.";
+    }
+
+    function setPositionFix(text) {
+      const parsed = parseCoordinates(text);
+      if (!parsed) {
+        document.getElementById("positionStatus").textContent =
+          "Could not read X, Y and Z. Use: Coordinates: x:... y:... z:...";
+        return false;
+      }
+      const correction = positionCalculator.estimated
+        ? distanceBetween(positionCalculator.estimated, parsed)
+        : null;
+      positionCalculator = {
+        fix: parsed,
+        estimated: { ...parsed },
+        lastSample: null,
+        correction,
+      };
+      renderPositionCalculator();
+      return true;
+    }
+
+    function updatePositionCalculator(frame, envelope) {
+      if (!positionCalculator.estimated) return;
+      const instruments = frame?.vehicle?.state?.flight?.instruments || {};
+      const heading = Number(instruments.heading);
+      const speed = Number(instruments.speed);
+      const verticalSpeed = Number(instruments.vertical_speed_indicator);
+      const timeMs = Number(frame?.header?.game_time_unix_ms ?? envelope.updated_at_unix_ms ?? Date.now());
+      if (!Number.isFinite(timeMs) || !Number.isFinite(heading) || !Number.isFinite(speed)) {
+        positionCalculator.lastSample = null;
+        return;
+      }
+      const sample = {
+        timeMs,
+        heading,
+        speed,
+        verticalSpeed: Number.isFinite(verticalSpeed) ? verticalSpeed : 0,
+      };
+      const previous = positionCalculator.lastSample;
+      if (previous) {
+        const elapsed = (timeMs - previous.timeMs) / 1000;
+        if (elapsed > 0 && elapsed <= 2) {
+          const distance = speed * elapsed;
+          const angle = heading * Math.PI / 180;
+          positionCalculator.estimated.x += distance * Math.sin(angle);
+          positionCalculator.estimated.y += distance * Math.cos(angle);
+          positionCalculator.estimated.z += sample.verticalSpeed * elapsed;
+        }
+      }
+      positionCalculator.lastSample = sample;
     }
 
     function renderFrame(envelope) {
@@ -728,6 +867,9 @@
         changedKeys
       );
 
+      updatePositionCalculator(frame, envelope);
+      renderPositionCalculator();
+
       changeCountEl.textContent = String(changeHistory.length);
       changesLog.innerHTML = changeHistory.length
         ? changeHistory.map((item) => `<div class="log-entry"><strong>[seq ${escapeHtml(item.seq)}]</strong> ${escapeHtml(item.text)}</div>`).join("")
@@ -811,6 +953,12 @@
       }
     });
 
+    document.getElementById("positionForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      setPositionFix(document.getElementById("coordinatesInput").value);
+    });
+
+    renderPositionCalculator();
     loadProfiles();
     restartTimer();
   </script>
