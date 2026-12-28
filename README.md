@@ -98,6 +98,10 @@ Special keys:
 - **Hold F** — only the F key stays lit (dashboard focus mode)
 - **Low hydration/hunger** — all keys flash to grab your attention
 
+### Game detection
+
+On Windows, the script checks for `StarCitizen.exe` every two seconds. When the game is closed, telemetry pauses and the keyboard returns to its idle display; it resumes automatically when the game starts. The dashboard remains available while paused. If process detection is unavailable or fails, the script continues running rather than pausing unexpectedly.
+
 ## Project structure
 
 ```
