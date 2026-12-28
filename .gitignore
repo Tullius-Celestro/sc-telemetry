@@ -2,4 +2,5 @@ __pycache__/
 *.pyc
 .env
 latest_frame.json
+telemetry_log.jsonl
 generated/

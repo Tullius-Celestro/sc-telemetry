@@ -98,6 +98,17 @@ Special keys:
 - **Hold F** — only the F key stays lit (dashboard focus mode)
 - **Low hydration/hunger** — all keys flash to grab your attention
 
+### Full telemetry logging
+
+Set `SC_LOG_ALL_TELEMETRY=1` before starting the script to write every incoming telemetry frame as a JSON Lines record in `telemetry_log.jsonl` in the project folder. For example, in PowerShell:
+
+```powershell
+$env:SC_LOG_ALL_TELEMETRY = "1"
+python telemetry.py
+```
+
+The log is opened in append mode and is gitignored because it can contain player and location data. Unset the variable or set it to `0` to disable full-frame logging.
+
 ## Project structure
 
 ```

@@ -31,8 +31,10 @@ from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 SC_TELEMETRY_ADDR = "127.0.0.1:2942"
 PASSPHRASE = os.environ.get("SC_TELEMETRY_PASSPHRASE", "")
 DEBUG_STREAM = False
+LOG_ALL_TELEMETRY = os.environ.get("SC_LOG_ALL_TELEMETRY", "0") == "1"
 
 LATEST_JSON_PATH = BASE_DIR / "latest_frame.json"
+TELEMETRY_LOG_PATH = BASE_DIR / "telemetry_log.jsonl"
 WRITE_INTERVAL_SEC = 0.5
 PROFILES_DIR = BASE_DIR / "profiles"
 HTTP_PORT = 8080
@@ -1237,6 +1239,16 @@ def write_latest_frame_json(frame_dict: dict, frame_count: int) -> None:
     tmp_path.replace(LATEST_JSON_PATH)
 
 
+def write_telemetry_log(log_file, frame, frame_count: int) -> None:
+    """Write one complete incoming frame as a JSON Lines record."""
+    envelope = {
+        "frame_count": frame_count,
+        "received_at_unix_ms": int(time.time() * 1000),
+        "frame": MessageToDict(frame, preserving_proto_field_name=True),
+    }
+    log_file.write(json.dumps(envelope, separators=(",", ":")) + "\n")
+
+
 # ---------------------------------------------------------------------------
 # HTTP server: serves the dashboard and profile API
 # ---------------------------------------------------------------------------
@@ -1337,6 +1349,11 @@ def main() -> None:
     lights = KeyLights()
     lights.show({})  # amber until the first frame arrives
 
+    telemetry_log = None
+    if LOG_ALL_TELEMETRY:
+        telemetry_log = TELEMETRY_LOG_PATH.open("a", encoding="utf-8", buffering=1)
+        print(f"Logging all telemetry to {TELEMETRY_LOG_PATH}")
+
     try:
         while True:
             try:
@@ -1348,6 +1365,8 @@ def main() -> None:
 
                     for frame in stream_fn(request, metadata=metadata):
                         frame_count += 1
+                        if telemetry_log is not None:
+                            write_telemetry_log(telemetry_log, frame, frame_count)
                         if DEBUG_FKEYS:
                             pressed = [vk for vk in FKEY_DEBUG if key_pressed(vk)]
                             if pressed:
@@ -1493,6 +1512,8 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
+        if telemetry_log is not None:
+            telemetry_log.close()
         lights.close()
         server.shutdown()
 
