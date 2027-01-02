@@ -98,11 +98,24 @@ Special keys:
 - **Hold F** — only the F key stays lit (dashboard focus mode)
 - **Low hydration/hunger** — all keys flash to grab your attention
 
+### Full telemetry logging
+
+Run the dedicated logger to write every incoming telemetry frame to a separate `telemetry_log.json` file in the project folder:
+
+```powershell
+python log_telemetry.py
+```
+
+The file contains a valid JSON array. Each entry includes `frame_count`, `received_at_unix_ms`, and the complete `frame` data. The file is updated after every frame and existing entries are retained when the logger restarts. It is gitignored because it can contain player and location data.
+
+To enable the same logging mode in `telemetry.py`, set `SC_LOG_ALL_TELEMETRY=1` before starting it. Unset the variable or set it to `0` to disable full-frame logging.
+
 ## Project structure
 
 ```
 sc-telemetry/
 ├── telemetry.py                  # Main telemetry script (gRPC + Chroma + HTTP server)
+├── log_telemetry.py              # Dedicated full-frame JSON logger
 ├── Dashboard.html           # Web dashboard UI
 └── profiles/
     └── defaultProfile.xml   # Default keybind profile
