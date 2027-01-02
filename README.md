@@ -100,20 +100,22 @@ Special keys:
 
 ### Full telemetry logging
 
-Set `SC_LOG_ALL_TELEMETRY=1` before starting the script to write every incoming telemetry frame as a JSON Lines record in `telemetry_log.jsonl` in the project folder. For example, in PowerShell:
+Run the dedicated logger to write every incoming telemetry frame to a separate `telemetry_log.json` file in the project folder:
 
 ```powershell
-$env:SC_LOG_ALL_TELEMETRY = "1"
-python telemetry.py
+python log_telemetry.py
 ```
 
-The log is opened in append mode and is gitignored because it can contain player and location data. Unset the variable or set it to `0` to disable full-frame logging.
+The file contains a valid JSON array. Each entry includes `frame_count`, `received_at_unix_ms`, and the complete `frame` data. The file is updated after every frame and existing entries are retained when the logger restarts. It is gitignored because it can contain player and location data.
+
+To enable the same logging mode in `telemetry.py`, set `SC_LOG_ALL_TELEMETRY=1` before starting it. Unset the variable or set it to `0` to disable full-frame logging.
 
 ## Project structure
 
 ```
 sc-telemetry/
 ├── telemetry.py                  # Main telemetry script (gRPC + Chroma + HTTP server)
+├── log_telemetry.py              # Dedicated full-frame JSON logger
 ├── Dashboard.html           # Web dashboard UI
 └── profiles/
     └── defaultProfile.xml   # Default keybind profile
